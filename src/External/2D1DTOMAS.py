@@ -1,0 +1,336 @@
+"""
+2D version of the coupled 1D TOMAS script.
+
+  /tmp/DensAndTemp.csv  --(fast gaussian fit)-->  ne, Te, Ti on the 2D grid
+                        --(2D toroidal-mode solve)-->  fields
+                        --(line cut at z=0)-->  /tmp/PowerDeposition.csv  (eP, HP)
+
+Output format is identical to the 1D script: 1001 rows, columns eP,HP, W per
+meshpoint, scaled so that the total (e + ion) deposition sums to Power.
+
+Usage:  python pyrfplasma_2d_coupled.py [--maxh 0.003] [--maxn 0] [--refinements 0]
+"""
+import argparse
+import csv
+import logging
+import pickle
+import time
+import os
+
+import numpy as np
+from scipy.optimize import least_squares, nnls
+from ngsolve import *
+
+from pyRFplasma.system import System
+from pyRFplasma.solve import Solve
+
+# ============================================================
+# Config
+# ============================================================
+ap = argparse.ArgumentParser()
+ap.add_argument("--maxh", type=float, default=0.003)
+ap.add_argument("--maxn", type=int, default=0,
+                help="toroidal modes -maxn..maxn")
+ap.add_argument("--refinements", type=int, default=0,
+                help="adaptive resonance refinements (disables mesh caching)")
+ap.add_argument("--I", type=int, default=1600)
+ap.add_argument("--mapping", choices=["isotropic", "slab"], default="isotropic",
+                help="isotropic: gaussian blobs centred at z=0 (same as the 2D solver). "
+                     "slab: profile depends on rho only (exact 1D profile at every z)")
+ap.add_argument("--ngauss-n", type=int, default=4)   # gaussians for ne
+ap.add_argument("--ngauss-t", type=int, default=5)   # gaussians for Te / Ti
+ap.add_argument("--ngauss-gas", type=int, default=3)  # gaussians for nH / nH2
+args = ap.parse_args()
+
+MAXH = args.maxh
+MAXN = args.maxn
+I = args.I
+R0, Ra, Rant = 0.780, 0.260, 0.210
+order_mesh = 3
+resolution = 1001                 # output points, as in the 1D script
+neutral_temperature = 55
+species = "H"
+NE_FLOOR, T_FLOOR = 1e10, 0.1     # keep dielectric well-behaved far from the core
+GAS_FLOOR_REL = 1e-6              # neutral density floor, relative to its maximum
+REFINE_FRACTION, MIN_REFINEMENT = 0.15, 20
+CSV_IN, CSV_OUT = "/tmp/DensAndTemp.csv", "/tmp/PowerDeposition.csv"
+
+logging.basicConfig(filename="/tmp/pyrfplasma.log", level=logging.INFO)
+logger = logging.getLogger(__name__)
+logger.info("Started 2D ICWC solving")
+
+
+class Timer:
+    def __init__(self, msg):
+        self.msg = msg
+    def __enter__(self):
+        self.t = time.time()
+    def __exit__(self, *a):
+        logger.info(f"{self.msg} took {time.time() - self.t:.2f}s")
+        print(f"{self.msg}: {time.time() - self.t:.2f}s")
+
+
+# ============================================================
+# Read profiles (same file/format as the 1D script)
+# ============================================================
+with open(CSV_IN) as f:
+    header = f.readline().strip("\n")
+cols = header.split(",")
+freq = float(cols[-2])
+Power = float(cols[-1]) * 1e3
+
+P = np.genfromtxt(CSV_IN, delimiter=",", skip_header=1)[1:]
+col = lambda name: P[:, cols.index(name)]
+
+r = col("Ra") * 1e-2              # cm -> m
+# ASSUMPTION: "Ra" is the major-radius coordinate. If it looks like an offset
+# from R0 (or a minor radius) shift it onto the R axis.
+if r.max() < R0 - 0.5 * Ra:
+    r = R0 + r
+    print("Profile radial coordinate interpreted as offset from R0")
+ne_1d, Te_1d = col("Ne") * 1e6, col("Te")      # m^-3, eV
+Ti_1d = col("THi")
+nH_1d, nH2_1d = col("nH") * 1e6, col("nH2") * 1e6
+
+
+# ============================================================
+# Fast gaussian + constant fit (variable projection)
+#   nonlinear params: centres + widths  -> least_squares
+#   linear params: amplitudes + constant -> NNLS (inner solve, >= 0)
+# ============================================================
+def _design(rho, rho0, sig):
+    G = np.exp(-(rho[:, None] - rho0[None, :]) ** 2 / (2 * sig[None, :] ** 2))
+    return np.hstack([G, np.ones((rho.size, 1))])
+
+
+def fit_profile(rr, yy, ng, sig_min=None, sig_max=0.15, npts=150):
+    sig_min = sig_min or MAXH
+    lo, hi = R0 - Ra, R0 + Ra
+    rho = np.linspace(lo, hi, npts)
+    order = np.argsort(rr)
+    prof = np.interp(rho, rr[order], yy[order])
+    scale = prof.max() if prof.max() > 0 else 1.0
+    prof = prof / scale
+
+    def resid(p):
+        rho0, sig = p[:ng], p[ng:]
+        A = _design(rho, rho0, sig)
+        c, _ = nnls(A, prof)
+        return A @ c - prof
+
+    bounds = (np.r_[np.full(ng, lo), np.full(ng, sig_min)],
+              np.r_[np.full(ng, hi), np.full(ng, sig_max)])
+    starts = []
+    peak = rho[np.argmax(prof)]
+    for w in (0.04, 0.08):          # two cheap starts, keep the best
+        c0 = np.linspace(lo, hi, ng)
+        c0[np.argmin(abs(c0 - peak))] = peak
+        starts.append(np.r_[c0, np.full(ng, w)])
+    best = None
+    for p0 in starts:
+        s = least_squares(resid, np.clip(p0, *bounds), bounds=bounds,
+                          max_nfev=60, x_scale=np.r_[np.full(ng, 0.05), np.full(ng, 0.02)])
+        if best is None or s.cost < best.cost:
+            best = s
+        if np.sqrt(2 * best.cost / npts) < 0.02:   # good enough: skip the second start
+            break
+    rho0, sig = best.x[:ng], best.x[ng:]
+    c, _ = nnls(_design(rho, rho0, sig), prof)
+    err = np.sqrt(2 * best.cost / npts)
+    return dict(rho0=rho0, sig=sig, amp=c[:-1] * scale, const=c[-1] * scale, rms_rel=err)
+
+
+def eval_fit_2d(fit, rho1, z1, mapping):
+    """Separable evaluation on the (rho, z) grid, indexed [i_rho, j_z]:
+    exp(-drho^2/2s^2) * exp(-z^2/2s^2) is an outer product, so no 2D exponentials are needed."""
+    out = np.full((rho1.size, z1.size), fit["const"], dtype=float)
+    for A, s_, rho0 in zip(fit["amp"], fit["sig"], fit["rho0"]):
+        if A == 0:
+            continue
+        g_rho = np.exp(-(rho1 - rho0) ** 2 / (2 * s_ ** 2))
+        g_z = np.exp(-z1 ** 2 / (2 * s_ ** 2)) if mapping == "isotropic" else np.ones_like(z1)
+        out += A * np.outer(g_rho, g_z)
+    return out
+
+
+with Timer("Fitting profiles"):
+    fit_ne = fit_profile(r, ne_1d, args.ngauss_n)
+    fit_Te = fit_profile(r, Te_1d, args.ngauss_t)
+    fit_Ti = fit_profile(r, Ti_1d, args.ngauss_t)
+    fit_nH = fit_profile(r, nH_1d, args.ngauss_gas)
+    fit_nH2 = fit_profile(r, nH2_1d, args.ngauss_gas)
+for name, f in (("ne", fit_ne), ("Te", fit_Te), ("Ti", fit_Ti), ("nH", fit_nH), ("nH2", fit_nH2)):
+    print(f"  {name}: relative rms fit error {f['rms_rel']:.3%}")
+
+points = 4 * (int(np.ceil(2 * Ra / MAXH)) + 1)
+rho_ = np.linspace(R0 - Ra, R0 + Ra, points)
+z_ = np.linspace(-Ra, Ra, points)
+ne = np.maximum(eval_fit_2d(fit_ne, rho_, z_, args.mapping), NE_FLOOR)
+Te = np.maximum(eval_fit_2d(fit_Te, rho_, z_, args.mapping), T_FLOOR)
+Ti = np.maximum(eval_fit_2d(fit_Ti, rho_, z_, args.mapping), T_FLOOR)
+gasn = {}
+for key, f in (("H", fit_nH), ("H2", fit_nH2)):
+    g = eval_fit_2d(f, rho_, z_, args.mapping)
+    gasn[key] = np.maximum(g, GAS_FLOOR_REL * max(g.max(), 1.0))   # 2D neutral-density fields
+
+
+# ============================================================
+# Mesh (IC antenna geometry from the 2D solver; cached when not refining)
+# ============================================================
+def build_mesh(maxh):
+    from netgen.geom2d import CSG2d, Circle, Rectangle, Solid2d
+    geo = CSG2d()
+    VesselWall = Circle(center=(R0, 0), radius=Ra, mat="Plasma", bc="Wall")
+    CircleWithAntennaRadius = Circle(center=(R0, 0), radius=Ra - 0.045, mat="copper", bc="Wall")
+    AntennaCut1 = Rectangle(pmin=(-3 + R0, -1), pmax=(0 + 0.78, 1), bc="Wall")
+    r_ant = Ra - 0.045
+    h = r_ant * np.sin(np.deg2rad(40)) - 0.001
+    AntennaCut2 = Rectangle(pmin=(-4 + R0, h), pmax=(1, 1 + h), mat="copper", bc="Wall")
+    AntennaCut3 = Rectangle(pmin=(-2 + R0, -1 - h), pmax=(1, -h), mat="copper", bc="Wall")
+    CircleWithLessthanAntennaRadius = Circle(center=(R0, 0), radius=Ra - 0.05,
+                                             mat="copper", bc="Antenna")
+    Rant_ = R0 + Ra - 0.05
+    w = 0.005
+    angle = 8.67 * np.pi / 12
+    p1 = (R0 + (Rant_ - R0) * np.sin(angle), (Rant_ - R0) * np.cos(angle))
+    p2 = (R0 + (Ra + 0.001) * np.sin(angle), (Ra + 0.001) * np.cos(angle))
+    drho, dz = p2[0] - p1[0], p2[1] - p1[1]
+    L = np.hypot(drho, dz)
+    nrho, nz = -dz / L, drho / L
+    DiagonalCopper = Solid2d(
+        [(p1[0] + w * nrho / 2, p1[1] + w * nz / 2),
+         (p1[0] - w * nrho / 2, p1[1] - w * nz / 2),
+         (p2[0] - w * nrho / 2, p2[1] - w * nz / 2),
+         (p2[0] + w * nrho / 2, p2[1] + w * nz / 2)],
+        mat="copper", bc="Wall")
+    AntennaTop = Solid2d(
+        [(p1[0] + w * nrho / 2, -(p1[1] + w * nz / 2)),
+         (p1[0] - w * nrho / 2, -(p1[1] - w * nz / 2) + 0.1),
+         (R0 + p2[0] - w * nrho / 2, -(p1[1] + w * nz / 2)),
+         (R0 + p2[0] + w * nrho / 2, -(p1[1] - w * nz / 2))],
+        mat="copper", bc="Wall")
+    Antenna = (CircleWithAntennaRadius - CircleWithLessthanAntennaRadius + AntennaTop
+               - AntennaCut1 - AntennaCut2 - AntennaCut3) + DiagonalCopper
+    geo.Add(VesselWall - Antenna)
+    with TaskManager():
+        m = Mesh(geo.GenerateMesh(maxh=maxh))
+    return m
+
+
+cache = f"/tmp/2Dmesh_{MAXH}.pickle"
+with Timer("Mesh"):
+    mesh = None
+    if args.refinements == 0 and os.path.exists(cache):
+        try:
+            with open(cache, "rb") as fh:
+                mesh = pickle.load(fh)
+        except Exception:
+            mesh = None
+    if mesh is None:
+        mesh = build_mesh(MAXH)
+        mesh.Curve(5)
+        if args.refinements == 0:
+            try:
+                with open(cache, "wb") as fh:
+                    pickle.dump(mesh, fh)
+            except Exception as e:
+                logger.info(f"mesh cache failed: {e}")
+    else:
+        mesh.Curve(5)
+
+
+# ============================================================
+# Systems
+# ============================================================
+def make_system(species_dict, m):
+    s = System(species_dict, I, freq, Power, ne, Ti, Te, R0, Ra, m,
+               gasnd=gasn, orientation="vertical", mode_numbers=MAXN,
+               neutral_temperature=neutral_temperature)
+    s.Epsilon2D(MAXH, temperature="CXD", simplified=False)
+    return s
+
+
+if args.refinements > 0:
+    from mode_refinement import refine_for_modes
+    for level in range(args.refinements):
+        T = make_system({"e": 1, species: 1}, mesh)
+        if refine_for_modes(mesh, T, modes="X", refine_fraction=REFINE_FRACTION) < MIN_REFINEMENT:
+            break
+        mesh.Refine()
+    mesh = Mesh(mesh.ngmesh.Copy())
+    mesh.Curve(5)
+
+with Timer("Dielectrics"):
+    TOMAS = make_system({"e": 1, species: 1}, mesh)
+    TOMASe = make_system({"e": 1}, mesh)
+    TOMASi = make_system({species: 1}, mesh)
+
+
+# ============================================================
+# Solve toroidal modes and sum the fields (as the 1D script does)
+# ============================================================
+modes = list(range(-MAXN, MAXN + 1))
+
+
+with Timer(f"Solving {len(modes)} toroidal mode(s)"):
+    E_sum = None
+    for m in modes:
+        solution = Solve(TOMAS)
+        solution.GetSolutionToroidal(mode_number=int(m), power="ICDirichlet")
+        if E_sum is None:
+            E_sum = [GridFunction(g.space) for g in solution.result]
+            for s_, g in zip(E_sum, solution.result):
+                s_.vec.data = g.vec
+        else:
+            for s_, g in zip(E_sum, solution.result):
+                s_.vec.data += g.vec
+
+
+# ============================================================
+# Power deposition + 1D cut at z = 0
+# ============================================================
+def power_cf(eps=None):
+    fn = getattr(solution, "PowerDeposition2D", None)
+    if fn is None:
+        # >>> HOOK: needs the 2D power-deposition routine of pyRFplasma.Solve
+        # (or an explicit  P = 0.5*w*eps0*E^H (eps-eps^H)/(2i) E  built from E_sum).
+        raise NotImplementedError("Solve.PowerDeposition2D not found - see HOOK in script")
+    kw = {"E": E_sum}
+    if eps is not None:
+        kw["customdielectric"] = eps
+    return fn(**kw)
+
+
+def line_cut(cf, rho_grid, z=0.0):
+    out = np.full(len(rho_grid), 1e-12)
+    inside = rho_grid < R0 + Rant                       # beyond the antenna: 1e-12 as in 1D
+    rhos = rho_grid[inside]
+    try:                                             # fast path: one vectorised evaluation
+        vals = np.asarray(cf(mesh(rhos, np.full_like(rhos, z)))).reshape(rhos.size, -1)[:, 0].real
+        if not np.all(np.isfinite(vals)):
+            raise ValueError("non-finite")
+    except Exception:                                # slow path: point by point
+        vals = np.empty(rhos.size)
+        for i, rho in enumerate(rhos):
+            try:
+                vals[i] = np.atleast_1d(cf(mesh(rho, z)))[0].real
+            except Exception:                        # point outside mesh (wall / copper)
+                vals[i] = 1e-12
+    out[inside] = vals
+    return np.maximum(out, 0)
+
+
+rho_out = np.linspace(R0 - Ra + 1e-6, R0 + Ra - 1e-6, resolution)
+with Timer("Power deposition"):
+    TP = line_cut(power_cf(), rho_out)
+    scale = Power / np.sum(TP)                      # W per meshpoint
+    eP = line_cut(power_cf(TOMASe.eps), rho_out) * scale
+    HP = line_cut(power_cf(TOMASi.eps), rho_out) * scale
+
+with open(CSV_OUT, "w", newline="") as fh:
+    wr = csv.writer(fh, delimiter=",")
+    wr.writerow(["eP", "HP"])
+    for a, b in zip(eP, HP):
+        wr.writerow([a, b])
+logger.info("Finished 2D")
+print(f"Wrote {CSV_OUT}")
