@@ -69,7 +69,9 @@
         "bantlr": false,
         "avlr": 0.23,
         "alphalaw": 0.002,
-        "HtoHD": 1.0
+        "HtoHD": 1.0,
+        "rf_maxh": 0.003,
+        "rf_refinements": 2
     },
     "lhr": {
         "fracpne": 1.0,

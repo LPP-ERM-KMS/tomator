@@ -61,6 +61,8 @@ bool bkipt = false;      // use kipt RF module
 bool bantlr = false;  // calculate coupling using antenna resistance, works only for kipt module
 double avlr = 0.23;      // if bantlr == true, then this is the antenna vacuum resistance
 double alphalaw = 0.002; // else use alphalaw
+double rf_maxh = 0.003;     // 2D IC solver (2D1DTOMAS.py): base mesh size in m
+int rf_refinements = 2;     // 2D IC solver: adaptive refinement passes around the X-mode resonance
 double HtoHD = 1.0;      // not used now (only for the KIPT RF module)
         //// ICH
 bool blhr = false;      // use kipt RF module

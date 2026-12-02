@@ -72,7 +72,8 @@ void bTOMASIC_func(const double &freq) {
     if (!src) tomasicFail("environment variable TOMATORSOURCE not set");
     const std::string script = std::string(src) + "/src/External/2D1DTOMAS.py";
     std::ostringstream command;
-    command << "python \"" << script << "\" --workdir \"" << workdir << "\" --R0 " << R / 100.0 << " --Ra " << a / 100.0; // geometry in m
+    command << "python \"" << script << "\" --workdir \"" << workdir << "\" --R0 " << R / 100.0 << " --Ra " << a / 100.0 // geometry in m
+            << " --maxh " << rf_maxh << " --refinements " << rf_refinements;
     const int status = system(command.str().c_str());
     if (status == -1 || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
         tomasicFail("RF solver failed (status " + std::to_string(status) + "), see " + workdir + "/pyrfplasma.log. Command: " + command.str());

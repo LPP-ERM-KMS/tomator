@@ -497,6 +497,14 @@ int extract_general_ic(const char *json) {
         print_yellow("[Warning]: Parameter \"HtoHD\" not found on \"ich\" \n");
         returnv = -1;
     }
+    if (!extract_double_value(json_object, "rf_maxh", &rf_maxh)) {
+        print_yellow("[Warning]: Parameter \"rf_maxh\" not found on \"ich\", using 0.003 m \n");
+        returnv = -1;
+    }
+    if (!extract_integer_value(json_object, "rf_refinements", &rf_refinements)) {
+        print_yellow("[Warning]: Parameter \"rf_refinements\" not found on \"ich\", using 2 \n");
+        returnv = -1;
+    }
 
     free(json_object);
     return returnv; // Success

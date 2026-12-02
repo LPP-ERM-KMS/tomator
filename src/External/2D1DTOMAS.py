@@ -35,7 +35,7 @@ ap.add_argument("--Ra", type=float, default=0.260, help="minor radius (m)")
 ap.add_argument("--maxh", type=float, default=0.003)
 ap.add_argument("--maxn", type=int, default=0,
                 help="toroidal modes -maxn..maxn (1D script used 40; 2D script used 0)")
-ap.add_argument("--refinements", type=int, default=1,
+ap.add_argument("--refinements", type=int, default=2,
                 help="adaptive resonance refinements (disables mesh caching)")
 ap.add_argument("--I", type=int, default=1600)
 ap.add_argument("--mapping", choices=["isotropic", "slab"], default="isotropic",
@@ -256,7 +256,7 @@ def make_system(species_dict, m):
 
 
 if args.refinements > 0:
-    from mode_refinement import refine_for_modes
+    from pyRFplasma.mode_refinement import refine_for_modes
     for level in range(args.refinements):
         T = make_system({"e": 1, species: 1}, mesh)
         if refine_for_modes(mesh, T, modes="X", refine_fraction=REFINE_FRACTION) < MIN_REFINEMENT:
