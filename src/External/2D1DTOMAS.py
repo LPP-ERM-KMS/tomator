@@ -30,8 +30,8 @@ from pyRFplasma.solve import Solve
 ap = argparse.ArgumentParser()
 ap.add_argument("--maxh", type=float, default=0.003)
 ap.add_argument("--maxn", type=int, default=0,
-                help="toroidal modes -maxn..maxn")
-ap.add_argument("--refinements", type=int, default=0,
+                help="toroidal modes -maxn..maxn (1D script used 40; 2D script used 0)")
+ap.add_argument("--refinements", type=int, default=1,
                 help="adaptive resonance refinements (disables mesh caching)")
 ap.add_argument("--I", type=int, default=1600)
 ap.add_argument("--mapping", choices=["isotropic", "slab"], default="isotropic",
@@ -57,7 +57,7 @@ CSV_IN, CSV_OUT = "/tmp/DensAndTemp.csv", "/tmp/PowerDeposition.csv"
 
 logging.basicConfig(filename="/tmp/pyrfplasma.log", level=logging.INFO)
 logger = logging.getLogger(__name__)
-logger.info("Started 2D ICWC solving")
+logger.info("Started 2D")
 
 
 class Timer:
@@ -290,15 +290,18 @@ with Timer(f"Solving {len(modes)} toroidal mode(s)"):
 # Power deposition + 1D cut at z = 0
 # ============================================================
 def power_cf(eps=None):
-    fn = getattr(solution, "PowerDeposition2D", None)
-    if fn is None:
-        # >>> HOOK: needs the 2D power-deposition routine of pyRFplasma.Solve
-        # (or an explicit  P = 0.5*w*eps0*E^H (eps-eps^H)/(2i) E  built from E_sum).
-        raise NotImplementedError("Solve.PowerDeposition2D not found - see HOOK in script")
-    kw = {"E": E_sum}
+    """Solve.PowerDeposition2DV(gfu1, gfu2, customdiellectric=None) on the summed fields.
+    (The keyword is spelled 'customdiellectric' in pyRFplasma; matched by prefix so a
+    later spelling fix doesn't break this.)"""
+    kw = {}
     if eps is not None:
-        kw["customdielectric"] = eps
-    return fn(**kw)
+        import inspect
+        names = [n for n in inspect.signature(solution.PowerDeposition2DV).parameters
+                 if n.startswith("customdi")]
+        if not names:
+            raise TypeError("PowerDeposition2DV has no custom-dielectric argument")
+        kw[names[0]] = eps
+    return solution.PowerDeposition2DV(E_sum[0], E_sum[1], **kw)
 
 
 def line_cut(cf, rho_grid, z=0.0):
