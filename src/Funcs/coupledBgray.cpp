@@ -1,9 +1,11 @@
+#include <vector>
 #include "coupledpower.h"
 
 void bgray_func() {
     // double powe=0.0;
     pecabs = 0.0;
-    double eprof[NMESHP], inteprof = 0.0;
+    std::vector<double> eprof(NMESHP);
+    double inteprof = 0.0;
 
     int id = 0;
     while (aR[id] < Rdep)

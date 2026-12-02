@@ -1,6 +1,7 @@
 // Last update: 2021-10-05
 
 // Libraries
+#include "Vars/grid.h"
 #include <filesystem>
 #include <omp.h>
 
@@ -597,13 +598,8 @@ void getSimParams(const char *json_file, int timeSteps) {
     extract_solver_parameters(file_content);
 
 
-    if (NMESHP != nmeshp) { 
-        // Error, print red message and exit
-        cout << "\033[1;31m";
-        cout << "[Error]: To change the number of meshpoints, modify line 6 in simparam.h and recompile" << endl;
-        cout << "\033[0m";
-        exit(EXIT_FAILURE);
-    }
+    // Size all grid arrays from the input (no recompile needed to change nmeshp)
+    allocateGrid(nmeshp);
 
     if (bfinput) { // Get file name
         cout << "Input file: " << sinputfile << endl;

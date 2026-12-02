@@ -16,12 +16,9 @@
 #include "../Vars/reactionrates.h"
 #include "../Vars/simparam.h"
 
-#define CALL_FORTRAN(function) function##_
-
-#define NSORT 5        //+3          // number of sorts of ions;
-#define NPOINTS NMESHP // number of mesh points;
-
-extern "C" void CALL_FORTRAN(rfpower)(const double &, int[], int[], int &, double[], int &, double[][NPOINTS * 2], double[], double[][NPOINTS], double &, double &, double[][NPOINTS], int &);
+// The Fortran rfpower interface of the old KIPT module was removed: it was never
+// called, and its compile-time NPOINTS = NMESHP array sizes are incompatible with a
+// runtime grid size. Restore from git history (before runtime nmeshp) if needed.
 
 Eigen::VectorXd interpolateData(const Eigen::VectorXd &, const Eigen::VectorXd &, const Eigen::VectorXd &);
 std::string trim(const std::string &);

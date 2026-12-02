@@ -1,12 +1,13 @@
+#include <vector>
 #include "transport.h"
 
 void transpCoef() { // called in Tomator1D.cpp
     #ifdef debug
     	double Dmin = 10000000.0;
         double Dmax = -1.0;
-	double mfpiV[NMESHP] = {0.0};
-	double griV[NMESHP] = {0.0};
-	double nuiV[NMESHP] = {0.0};
+	std::vector<double> mfpiV(NMESHP, 0.0);
+	std::vector<double> griV(NMESHP, 0.0);
+	std::vector<double> nuiV(NMESHP, 0.0);
     #endif
     //double Z = 1.0;  // charge state
     if (btunedv) { // calculate prefactor Dfsave and Vfsave
@@ -976,7 +977,7 @@ void transpH(double tstep) { // called in solver.cpp within timeStep.cpp in Toma
 
 void transpHe(double tstep) { // called in solver.cpp within timeStep.cpp in Tomator1D.cpp
 
-    double DHeI[NMESHP];
+    std::vector<double> DHeI(NMESHP);
     #ifdef debug
     	double DminHe = 10000000.0;
         double DmaxHe = -1.0;
@@ -1188,7 +1189,7 @@ void transpHe(double tstep) { // called in solver.cpp within timeStep.cpp in Tom
 
 void transpC(double tstep) { // called in solver.cpp within timeStep.cpp in Tomator1D.cpp
 
-    double DCI[NMESHP];
+    std::vector<double> DCI(NMESHP);
 
     DionHFS = Dion[0];
     DionLFS = Dion[NMESHP - 1];

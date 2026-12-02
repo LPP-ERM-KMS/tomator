@@ -1,6 +1,8 @@
 #ifndef SOLVER_PRECOMP_H
 #define SOLVER_PRECOMP_H
 
+#include <vector>
+
 #include "datastructures.h"
 #include "simparam.h"
 #include <Eigen/Sparse>
@@ -16,7 +18,7 @@ extern Eigen::SparseMatrix<double, Eigen::RowMajor> A;
 extern Eigen::SparseMatrix<double, Eigen::RowMajor> B;
 extern Eigen::SparseMatrix<double, Eigen::RowMajor> C;
 extern Eigen::SparseMatrix<double, Eigen::RowMajor> D;
-extern double nuion[NMESHP];
+extern std::vector<double> nuion;
 extern double mfp;
 
 extern double Z;  // charge state
@@ -41,14 +43,14 @@ extern Eigen::VectorXd Snion;
 extern Eigen::VectorXd SEion;
 extern Eigen::VectorXd SEelec;
 
-extern double TH_array[NMESHP];
-extern double TH2_array[NMESHP];
+extern std::vector<double> TH_array;
+extern std::vector<double> TH2_array;
 
-extern double nuH_array[NMESHP];
-extern double nuH2_array[NMESHP];
-extern double nuHi_array[NMESHP];
-extern double nuH2i_array[NMESHP];
-extern double nuH3i_array[NMESHP];
+extern std::vector<double> nuH_array;
+extern std::vector<double> nuH2_array;
+extern std::vector<double> nuHi_array;
+extern std::vector<double> nuH2i_array;
+extern std::vector<double> nuH3i_array;
 extern Eigen::VectorXd bnH, bnH2, bnHi, bnH2i, bnH3i;
 extern Eigen::VectorXd bEH, bEH2;
 extern Eigen::VectorXd bn1H, bn1H2;
@@ -58,11 +60,11 @@ extern Eigen::VectorXd SEH, SEH2;
 extern Eigen::VectorXd SsnH2;
 extern Eigen::VectorXd SsEH2;
 
-extern double THeI_array[NMESHP];
+extern std::vector<double> THeI_array;
 
-extern double nuHeI_array[NMESHP];
-extern double nuHeII_array[NMESHP];
-extern double nuHeIII_array[NMESHP];
+extern std::vector<double> nuHeI_array;
+extern std::vector<double> nuHeII_array;
+extern std::vector<double> nuHeIII_array;
 
 extern Eigen::VectorXd bnHeI;
 extern Eigen::VectorXd bnHeII;
@@ -78,7 +80,7 @@ extern Eigen::VectorXd SEHeI;
 extern Eigen::VectorXd SsnHeI;
 extern Eigen::VectorXd SsEHeI;
 
-extern double nuCI_array[NMESHP];
+extern std::vector<double> nuCI_array;
 
 extern Eigen::VectorXd bnCI;
 
@@ -93,8 +95,8 @@ extern Eigen::VectorXd SnCI;
 
 extern Eigen::VectorXd SsnCI; //
 
-extern double DH[NMESHP];
-extern double DH2[NMESHP];
+extern std::vector<double> DH;
+extern std::vector<double> DH2;
 
 extern Eigen::SparseMatrix<double, Eigen::RowMajor> DHs;
 
