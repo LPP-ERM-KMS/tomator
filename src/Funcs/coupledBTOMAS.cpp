@@ -1,6 +1,35 @@
 #include <vector>
 #include "coupledpower.h"
 
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+#include <set>
+#include <string>
+
+// Index of the grid point nearest to where f first drops to <= target, searching
+// outward from start. Same result as the old unbounded while-loops whenever the
+// crossing lies on the grid; if it does not, the search stops at the last grid
+// point (instead of reading past the end) and a warning is printed once.
+// Works for plain arrays and std::vector alike.
+template <typename Profile>
+static int nearestCrossing(const Profile &f, double target, int start, const char *what) {
+    const int last = NMESHP - 1;
+    int id = std::max(0, std::min(start, last));
+    while (id < last && f[id] > target)
+        ++id;
+    if (f[id] > target) {
+        static std::set<std::string> warned;
+        if (warned.insert(what).second) {
+            std::cout << "\033[1;33m[Warning]: bTOMAS: no " << what << " crossing on the grid, using the edge point"
+                      << " (check freq units / harmonic)\033[0m" << std::endl;
+        }
+    }
+    if (id < last && std::abs(f[id] - target) > std::abs(f[id + 1] - target))
+        ++id;
+    return id;
+}
+
 void bTOMAS_func() {
     std::vector<double> eprof1(NMESHP);
     double inteprof1 = 0.0;
@@ -26,13 +55,8 @@ void bTOMAS_func() {
     //------------------//
 
     double Bce = 2.0 * pi * freq * 1e6 * me / qe / harmonic; // value of magnetic field for EC resonance
-    int id = 0;
-    while (Br[id] > Bce)
-        ++id;
+    int id = nearestCrossing(Br, Bce, 0, "Br = Bce");
     // cout << "id= " << id << endl;
-    if ((abs(Br[id] - Bce)) > (abs(Br[id + 1] - Bce))) {
-        ++id;
-    }
     // cout << "idcorr= " << id << endl;
     double Rdepce = aR[id];
     // double Rdepceid = id; // Meshpoint where ECR is located
@@ -49,13 +73,7 @@ void bTOMAS_func() {
     for (int id = 0; id < NMESHP; ++id) {
         wRcut[id] = 0.5 * Br[id] * qe / me + 0.5 * sqrt(4.0 * nr.ne[id] * 1e6 * qe * qe / me / eps0 + pow(Br[id] * qe / me, 2)); // frequency for UH resonance
     }
-    id = 0;
-    while (wRcut[id] > wce)
-        ++id;
-
-    if ((abs(wRcut[id] - wce)) > (abs(wRcut[id + 1] - wce))) {
-        ++id;
-    }
+    id = nearestCrossing(wRcut, wce, 0, "wRcut = wce");
     // double RRcut = aR[id]; // position of R-cutoff
     //  double DensRcut = abs(((4*pow(wce-0.5*qe*Bt/me,2)*me*me*eps0/qe/qe)-Bt*Bt*eps0)/4.0/me*1e-6); // density for R-cutoff [cm-3]
     double DensRcut = nr.ne[id];
@@ -68,12 +86,7 @@ void bTOMAS_func() {
     for (int id = 0; id < NMESHP; ++id) {
         wLcut[id] = -0.5 * Br[id] * qe / me + 0.5 * sqrt(4.0 * nr.ne[id] * 1e6 * qe * qe / me / eps0 + pow(Br[id] * qe / me, 2)); // frequency for UH resonance
     }
-    id = NMESHP / 2.0 - 1.0;
-    while (wLcut[id] > wce)
-        ++id;
-    if ((abs(wLcut[id] - wce)) > (abs(wLcut[id + 1] - wce))) {
-        ++id;
-    }
+    id = nearestCrossing(wLcut, wce, (int)(NMESHP / 2.0 - 1.0), "wLcut = wce");
     // double RLcut = aR[id]; // position of L-cutoff
     double DensLcut = nr.ne[id];
     // double DensLcut = abs(((4*pow(wce-0.5*qe*Bt/me,2)*me*me*eps0/qe/qe)+Bt*Bt*eps0)/4.0/me*1e-6); // density for R-cutoff [cm-3]
@@ -86,12 +99,7 @@ void bTOMAS_func() {
     for (int id = 0; id < NMESHP; ++id) {
         wuh[id] = sqrt(nr.ne[id] * 1e6 * qe * qe / me / eps0 + pow(Br[id] * qe / me, 2)); // frequency for UH resonance
     }
-    id = 0;
-    while (wuh[id] > wce)
-        ++id;
-    if ((abs(wuh[id] - wce)) > (abs(wuh[id + 1] - wce))) {
-        ++id;
-    }
+    id = nearestCrossing(wuh, wce, 0, "wuh = wce");
     Ruh = aR[id];
     double Densuh = nr.ne[id];
     // if (aR[id] > R) {Ruh = aR[id];}   // position of UHR-layer if present
@@ -103,8 +111,9 @@ void bTOMAS_func() {
     // Budden Analysis @ UHR //
     //-----------------------//
 
-    double Lne = abs(nr.ne[id] * abs(aR[id + 1] - aR[id - 1]) / 100.0 / (nr.ne[id - 1] - nr.ne[id + 1]));                                                                                                                                     // density scale length [m]
-    double LBr = abs(Br[id] * abs(aR[id + 1] - aR[id - 1]) / 100.0 / (Br[id - 1] - Br[id + 1]));                                                                                                                                              // magnetic scal length [m]
+    const int ic = std::max(1, std::min(id, NMESHP - 2)); // central differences need id-1 and id+1 on the grid
+    double Lne = abs(nr.ne[ic] * abs(aR[ic + 1] - aR[ic - 1]) / 100.0 / (nr.ne[ic - 1] - nr.ne[ic + 1]));                                                                                                                                     // density scale length [m]
+    double LBr = abs(Br[ic] * abs(aR[ic + 1] - aR[ic - 1]) / 100.0 / (Br[ic - 1] - Br[ic + 1]));                                                                                                                                              // magnetic scal length [m]
     double alphaUHR = sqrt(nr.ne[id] * 1.0e6 * qe * qe / me / eps0) / (Br[id] * qe / me);                                                                                                                                                     // wpe/wce @ UHR
     double Buddenparam = (Br[id] * qe / me) * Lne / c * alphaUHR / sqrt(alphaUHR * alphaUHR + 2.0 * (Lne / LBr)) * pow((sqrt(1.0 + alphaUHR * alphaUHR) - 1.0) / (alphaUHR * alphaUHR + (Lne / LBr) * sqrt(1.0 + alphaUHR * alphaUHR)), 0.5); // Budden parameter
     double Tunnel = exp(-2.0 * Buddenparam);                                                                                                                                                                                                  // Tunneling fraction
@@ -156,12 +165,7 @@ void bTOMAS_func() {
     //--------------//
 
     double PabsB = 0.0; // EBW coupling near ECR
-    id = 0;
-    while (Br[id] > Bce)
-        ++id;
-    if ((abs(Br[id] - Bce)) > (abs(Br[id + 1] - Bce))) {
-        ++id;
-    }
+    id = nearestCrossing(Br, Bce, 0, "Br = Bce");
     // double RdepB = aR[id]; //no shift to LFS of ECR implemented for the moment, doppler shift to be added ????
     double RdepB = Rdep3; // Hardcoded position of B-coupling
 
