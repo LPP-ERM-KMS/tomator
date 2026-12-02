@@ -1,10 +1,12 @@
+#include <vector>
 #include "coupledpower.h"
 
 void bnefix_func() {
     pecabs = pecabs0;
     nefact = (nr.ne[ic]) / (necfix);
     double nemax = 0.0;
-    double eprof[NMESHP], inteprof = 0.0, inteneprof = 0.0;
+    std::vector<double> eprof(NMESHP);
+    double inteprof = 0.0, inteneprof = 0.0;
 
     
     for (int id = 0; id < NMESHP - 1; ++id) { // line integrated density

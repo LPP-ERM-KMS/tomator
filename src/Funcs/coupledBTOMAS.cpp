@@ -1,15 +1,16 @@
+#include <vector>
 #include "coupledpower.h"
 
 void bTOMAS_func() {
-    double eprof1[NMESHP];
+    std::vector<double> eprof1(NMESHP);
     double inteprof1 = 0.0;
-    double eprof2[NMESHP];
+    std::vector<double> eprof2(NMESHP);
     double inteprof2 = 0.0;
-    double eprof3[NMESHP];
+    std::vector<double> eprof3(NMESHP);
     double inteprof3 = 0.0;
-    double wuh[NMESHP];
-    double wRcut[NMESHP];
-    double wLcut[NMESHP];
+    std::vector<double> wuh(NMESHP);
+    std::vector<double> wRcut(NMESHP);
+    std::vector<double> wLcut(NMESHP);
     // for (int id=0; id<NMESHP; ++id)
     // 	{PTEST[id]=0;}
 

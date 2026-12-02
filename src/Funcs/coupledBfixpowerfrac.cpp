@@ -1,9 +1,10 @@
+#include <vector>
 #include "coupledpower.h"
 
 void bfixpowerfrac_func() {
     pecabs = pecabs0;
     PIerrorP = 0.0;
-    double eprof[NMESHP];
+    std::vector<double> eprof(NMESHP);
     double inteprof = 0.0;
 
     for (int id = 0; id < NMESHP; ++id) { // line integrated density

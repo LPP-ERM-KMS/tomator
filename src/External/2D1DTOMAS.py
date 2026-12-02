@@ -5,7 +5,8 @@
                              --(2D toroidal-mode solve)-->  fields
                              --(line cut at z=0)-->  <workdir>/PowerDeposition.csv  (eP, HP)
 
-Output format is identical to the 1D script: 1001 rows, columns eP,HP, W per
+Output format is identical to the 1D script: one row per Tomator grid point (nmeshp),
+columns eP,HP, W per
 meshpoint, scaled so that the total (e + ion) deposition sums to Power.
 
 Usage:  python 2D1DTOMAS.py [--workdir /tmp] [--R0 0.78] [--Ra 0.26] [--maxh 0.003] [--maxn 0] [--refinements 0]
@@ -51,7 +52,6 @@ MAXN = args.maxn
 I = args.I
 R0, Ra, Rant = args.R0, args.Ra, 0.210
 order_mesh = 3
-resolution = 1001                 # output points, as in the 1D script
 neutral_temperature = 55
 species = "H"
 NE_FLOOR, T_FLOOR = 1e10, 0.1     # keep dielectric well-behaved far from the core
@@ -85,6 +85,7 @@ freq = float(cols[-2])
 Power = float(cols[-1]) * 1e3
 
 P = np.genfromtxt(CSV_IN, delimiter=",", skip_header=1)  # header already skipped: all rows are data
+resolution = P.shape[0]           # output points: one per Tomator grid point (nmeshp)
 col = lambda name: P[:, cols.index(name)]
 
 r = col("Ra") * 1e-2              # cm -> m

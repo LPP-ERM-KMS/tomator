@@ -259,15 +259,15 @@ void timeStep() {
                 const double *dn, *dE, *dxn, *dxE;
             };
             const Species sp[] = {
-                {nr.ne, Er.Ee, nr.xne, Er.xEe, dnr_cn.dne, dEr_cn.dEe, dnr_cn.dxne, dEr_cn.dxEe},
-                {nr.nH, Er.EH, nr.xnH, Er.xEH, dnr_cn.dnH, dEr_cn.dEH, dnr_cn.dxnH, dEr_cn.dxEH},
-                {nr.nH2, Er.EH2, nr.xnH2, Er.xEH2, dnr_cn.dnH2, dEr_cn.dEH2, dnr_cn.dxnH2, dEr_cn.dxEH2},
-                {nr.nHi, Er.EHi, nr.xnHi, Er.xEHi, dnr_cn.dnHi, dEr_cn.dEHi, dnr_cn.dxnHi, dEr_cn.dxEHi},
-                {nr.nH2i, Er.EH2i, nr.xnH2i, Er.xEH2i, dnr_cn.dnH2i, dEr_cn.dEH2i, dnr_cn.dxnH2i, dEr_cn.dxEH2i},
-                {nr.nH3i, Er.EH3i, nr.xnH3i, Er.xEH3i, dnr_cn.dnH3i, dEr_cn.dEH3i, dnr_cn.dxnH3i, dEr_cn.dxEH3i},
-                {nr.nHeI, Er.EHeI, nr.xnHeI, Er.xEHeI, dnr_cn.dnHeI, dEr_cn.dEHeI, dnr_cn.dxnHeI, dEr_cn.dxEHeI},
-                {nr.nHeII, Er.EHeII, nr.xnHeII, Er.xEHeII, dnr_cn.dnHeII, dEr_cn.dEHeII, dnr_cn.dxnHeII, dEr_cn.dxEHeII},
-                {nr.nHeIII, Er.EHeIII, nr.xnHeIII, Er.xEHeIII, dnr_cn.dnHeIII, dEr_cn.dEHeIII, dnr_cn.dxnHeIII, dEr_cn.dxEHeIII},
+                {nr.ne.data(), Er.Ee.data(), nr.xne.data(), Er.xEe.data(), dnr_cn.dne.data(), dEr_cn.dEe.data(), dnr_cn.dxne.data(), dEr_cn.dxEe.data()},
+                {nr.nH.data(), Er.EH.data(), nr.xnH.data(), Er.xEH.data(), dnr_cn.dnH.data(), dEr_cn.dEH.data(), dnr_cn.dxnH.data(), dEr_cn.dxEH.data()},
+                {nr.nH2.data(), Er.EH2.data(), nr.xnH2.data(), Er.xEH2.data(), dnr_cn.dnH2.data(), dEr_cn.dEH2.data(), dnr_cn.dxnH2.data(), dEr_cn.dxEH2.data()},
+                {nr.nHi.data(), Er.EHi.data(), nr.xnHi.data(), Er.xEHi.data(), dnr_cn.dnHi.data(), dEr_cn.dEHi.data(), dnr_cn.dxnHi.data(), dEr_cn.dxEHi.data()},
+                {nr.nH2i.data(), Er.EH2i.data(), nr.xnH2i.data(), Er.xEH2i.data(), dnr_cn.dnH2i.data(), dEr_cn.dEH2i.data(), dnr_cn.dxnH2i.data(), dEr_cn.dxEH2i.data()},
+                {nr.nH3i.data(), Er.EH3i.data(), nr.xnH3i.data(), Er.xEH3i.data(), dnr_cn.dnH3i.data(), dEr_cn.dEH3i.data(), dnr_cn.dxnH3i.data(), dEr_cn.dxEH3i.data()},
+                {nr.nHeI.data(), Er.EHeI.data(), nr.xnHeI.data(), Er.xEHeI.data(), dnr_cn.dnHeI.data(), dEr_cn.dEHeI.data(), dnr_cn.dxnHeI.data(), dEr_cn.dxEHeI.data()},
+                {nr.nHeII.data(), Er.EHeII.data(), nr.xnHeII.data(), Er.xEHeII.data(), dnr_cn.dnHeII.data(), dEr_cn.dEHeII.data(), dnr_cn.dxnHeII.data(), dEr_cn.dxEHeII.data()},
+                {nr.nHeIII.data(), Er.EHeIII.data(), nr.xnHeIII.data(), Er.xEHeIII.data(), dnr_cn.dnHeIII.data(), dEr_cn.dEHeIII.data(), dnr_cn.dxnHeIII.data(), dEr_cn.dxEHeIII.data()},
             };
             const int nsp = sizeof(sp) / sizeof(sp[0]);
 
@@ -481,8 +481,8 @@ void timeStep() {
 
             // Carbon gradients: rebuild from the (floored) densities, like the other species
             if (bimpur) {
-                double *nC[]  = {nr.nCI, nr.nCII, nr.nCIII, nr.nCIV, nr.nCV};
-                double *xnC[] = {nr.xnCI, nr.xnCII, nr.xnCIII, nr.xnCIV, nr.xnCV};
+                double *nC[]  = {nr.nCI.data(), nr.nCII.data(), nr.nCIII.data(), nr.nCIV.data(), nr.nCV.data()};
+                double *xnC[] = {nr.xnCI.data(), nr.xnCII.data(), nr.xnCIII.data(), nr.xnCIV.data(), nr.xnCV.data()};
                 for (int s = 0; s < 5; ++s) {
                     for (int im = 1; im < NMESHP - 1; ++im) {
                         xnC[s][im] = (nC[s][im + 1] - nC[s][im - 1]) / (aR[im + 1] - aR[im - 1]);

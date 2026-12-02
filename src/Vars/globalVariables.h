@@ -1,6 +1,8 @@
 #ifndef GLOBALVARIABLES_H
 #define GLOBALVARIABLES_H
 
+#include <vector>
+
 #include <Eigen/Sparse>
 #include "datastructures.h"
 #include "simparam.h"
@@ -18,31 +20,31 @@ extern CRATE colrate;
 extern CRATE colrateRF;
 extern POWER Power;
 
-extern double Te_RF[NMESHP];
-extern double ne_RF[NMESHP];
-extern double nHi_RF[NMESHP];
-extern double nH2i_RF[NMESHP];
-extern double nH3i_RF[NMESHP];
-extern double nHeII_RF[NMESHP];
-extern double nHeIII_RF[NMESHP];
-extern double dne_RF[NMESHP];
-extern double dnHi_RF[NMESHP];
-extern double dnH2i_RF[NMESHP];
-extern double dnH3i_RF[NMESHP];
-extern double dnHeII_RF[NMESHP];
-extern double dnHeIII_RF[NMESHP];
-extern double PRFe_id[NMESHP];
-extern double PRFHi_id[NMESHP];
-extern double PRFH2i_id[NMESHP];
-extern double PRFH3i_id[NMESHP];
-extern double PRFHeII_id[NMESHP];
-extern double PRFHeIII_id[NMESHP];
-extern double PRFe_array_stat[NMESHP];
-extern double PRFHi_array_stat[NMESHP];
-extern double PRFH2i_array_stat[NMESHP];
-extern double PRFH3i_array_stat[NMESHP];
-extern double PRFHeII_array_stat[NMESHP];
-extern double PRFHeIII_array_stat[NMESHP];
+extern std::vector<double> Te_RF;
+extern std::vector<double> ne_RF;
+extern std::vector<double> nHi_RF;
+extern std::vector<double> nH2i_RF;
+extern std::vector<double> nH3i_RF;
+extern std::vector<double> nHeII_RF;
+extern std::vector<double> nHeIII_RF;
+extern std::vector<double> dne_RF;
+extern std::vector<double> dnHi_RF;
+extern std::vector<double> dnH2i_RF;
+extern std::vector<double> dnH3i_RF;
+extern std::vector<double> dnHeII_RF;
+extern std::vector<double> dnHeIII_RF;
+extern std::vector<double> PRFe_id;
+extern std::vector<double> PRFHi_id;
+extern std::vector<double> PRFH2i_id;
+extern std::vector<double> PRFH3i_id;
+extern std::vector<double> PRFHeII_id;
+extern std::vector<double> PRFHeIII_id;
+extern std::vector<double> PRFe_array_stat;
+extern std::vector<double> PRFHi_array_stat;
+extern std::vector<double> PRFH2i_array_stat;
+extern std::vector<double> PRFH3i_array_stat;
+extern std::vector<double> PRFHeII_array_stat;
+extern std::vector<double> PRFHeIII_array_stat;
 
 extern double tmain;
 extern double tRF;
@@ -74,15 +76,15 @@ extern double nHeI0; // constant op de uiterste gridpunten
 extern double nH20;  // constant op de uiterste gridpunten
 extern double nCI0;
 
-extern double Pabs1[NMESHP];
-extern double Pabs2[NMESHP];
-extern double Pabs3[NMESHP];
-extern double Pabs4[NMESHP];
+extern std::vector<double> Pabs1;
+extern std::vector<double> Pabs2;
+extern std::vector<double> Pabs3;
+extern std::vector<double> Pabs4;
 
-extern double Dionh[NMESHP];
-extern double Dion[NMESHP];
-extern double Vionh[NMESHP];
-extern double Vion[NMESHP];
+extern std::vector<double> Dionh;
+extern std::vector<double> Dion;
+extern std::vector<double> Vionh;
+extern std::vector<double> Vion;
 extern double mfpi;
 extern double gri;
 
@@ -105,12 +107,12 @@ extern double PIerrorP;
 
 extern double alphaval;
 
-extern double PRFe_array[NMESHP];
-extern double PRFHi_array[NMESHP];
-extern double PRFH2i_array[NMESHP];
-extern double PRFH3i_array[NMESHP];
-extern double PRFHeII_array[NMESHP];
-extern double PRFHeIII_array[NMESHP];
+extern std::vector<double> PRFe_array;
+extern std::vector<double> PRFHi_array;
+extern std::vector<double> PRFH2i_array;
+extern std::vector<double> PRFH3i_array;
+extern std::vector<double> PRFHeII_array;
+extern std::vector<double> PRFHeIII_array;
 
 extern double AverageTimer;
 extern double AvTimeStep;

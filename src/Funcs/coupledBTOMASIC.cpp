@@ -115,7 +115,7 @@ void bTOMASIC_func(const double &freq) {
     //# Convert W per mesh point to eV/(cm^3 s): divide by the volume of each cell.
     // Cell = toroidal ring of width dr times the vertical chord of the (elliptic) cross-section
     // with horizontal half-axis a and vertical half-axis b, centred at R.
-    double ScaleFactor[NMESHP];
+    std::vector<double> ScaleFactor(NMESHP);
     #pragma omp parallel for
     for (int i = 0; i < NMESHP; ++i) {
         const double r1 = aR[i];

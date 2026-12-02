@@ -1,3 +1,4 @@
+#include <vector>
 #include "coupledpower.h"
 
 void bicatlhr_func() {
@@ -5,8 +6,8 @@ void bicatlhr_func() {
     PIerrorP = 0.0;
     double Prest = 1.0; // remaining power after passing lhr
     double Pnorm = 0.0; // to normalize total power to 1 after one forward and one backward pass
-    double eprof[NMESHP];
-    double eproftot[NMESHP];
+    std::vector<double> eprof(NMESHP);
+    std::vector<double> eproftot(NMESHP);
     for (int id = 0; id < NMESHP; ++id) { 
         eprof[id]=0.0;
         eproftot[id]=0.0;
@@ -14,7 +15,7 @@ void bicatlhr_func() {
     double inteprof = 0.0;
     double wrf2 = pow(2.0*pi*freq*1e6,2.0);
     double Nlhr = 0.0; // counts number LHRs
-    double Rlhr[NMESHP]; // locations of LHRs
+    std::vector<double> Rlhr(NMESHP); // locations of LHRs
     for (int id = 0; id < NMESHP; ++id) { 
         Rlhr[id]=0.0; //ifnot zero, then lhr, value corresponds to the fraction of the power coupled at this lhr
     }
@@ -47,7 +48,7 @@ void bicatlhr_func() {
     double wpHeII2;
     double wpHeIII2;
 
-    double eps_perp[NMESHP];
+    std::vector<double> eps_perp(NMESHP);
     double sign_eps_perp;
 
     // for (int id = 0; id < NMESHP; ++id) {                                                                    

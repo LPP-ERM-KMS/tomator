@@ -3,7 +3,7 @@
 #ifndef SIMPARAM_H
 #define SIMPARAM_H
 
-#define NMESHP 1001 // number of radial grid points, recompile code to change value
+extern int NMESHP; // number of radial grid points, set from "nmeshp" in the input file (see allocateGrid)
 //#define ISCAN 1    // number of parallel simulations in scan
 
 #include <cmath>
