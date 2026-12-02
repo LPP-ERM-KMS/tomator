@@ -120,6 +120,7 @@ extern double pHe;   // mbar
 extern double pH2;   // mbar
 extern double rf_maxh;
 extern int rf_refinements;
+extern int rf_keep_every;
 extern double HtoHD; // only for the KIPT RF module, not functional anymore at the moment
 
 extern double rmaxini;       // initial density distribution: location of maximum

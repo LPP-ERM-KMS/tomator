@@ -16,9 +16,13 @@
 #include <sstream>
 #include <vector>
 #include <string>
+#include <filesystem>
 
-// One private work directory per run, so parallel runs never share files.
-// Created on first use under $TMPDIR (or /tmp); override with TOMATOR_RF_WORKDIR.
+// One work directory per run, so parallel runs never share files. Chosen on first use:
+//  1. $TOMATOR_RF_WORKDIR if set;
+//  2. otherwise next to the results file: <results>_rf/ (e.g. Res_20261202_101500_rf/),
+//     so the RF exchange files stay with the run;
+//  3. if that cannot be created, a private folder under $TMPDIR (or /tmp).
 static const std::string &tomasicWorkDir() {
     static std::string dir;
     if (!dir.empty()) return dir;
@@ -27,7 +31,20 @@ static const std::string &tomasicWorkDir() {
         dir = forced;
         mkdir(dir.c_str(), 0700); // fine if it already exists
     }
-    else {
+    else if (!sOutputfolder.empty()) {
+        const std::filesystem::path results(sOutputfolder);
+        const std::filesystem::path rfdir = results.parent_path() / (results.stem().string() + "_rf");
+        std::error_code ec;
+        std::filesystem::create_directories(rfdir, ec);
+        if (!ec && std::filesystem::is_directory(rfdir)) {
+            dir = std::filesystem::absolute(rfdir).lexically_normal().string();
+        }
+        else {
+            std::cout << "\033[1;33m[Warning]: TOMASIC: cannot create " << rfdir.string() << " (" << ec.message()
+                      << "), using a temporary folder instead\033[0m" << std::endl;
+        }
+    }
+    if (dir.empty()) {
         const char *tmp = std::getenv("TMPDIR");
         std::string tmpl = std::string(tmp ? tmp : "/tmp") + "/tomasic_XXXXXX";
         std::vector<char> buf(tmpl.begin(), tmpl.end());
@@ -109,6 +126,22 @@ void bTOMASIC_func(const double &freq) {
         if ((int)result[c].second.size() != NMESHP) {
             tomasicFail(powerFile + ": column '" + result[c].first + "' has " + std::to_string(result[c].second.size()) +
                         " rows, expected NMESHP = " + std::to_string(NMESHP));
+        }
+    }
+    myFile.close();
+
+    //# Optionally keep a copy of every rf_keep_every-th result (PowerDeposition.csv itself is
+    //  overwritten by the next call), named by call number and simulation time
+    static long rfCall = 0;
+    ++rfCall;
+    if (rf_keep_every > 0 && rfCall % rf_keep_every == 0) {
+        char name[96];
+        snprintf(name, sizeof(name), "/PowerDeposition_%05ld_t%.6e.csv", rfCall, tmain);
+        std::error_code ec;
+        std::filesystem::copy_file(powerFile, workdir + name, std::filesystem::copy_options::overwrite_existing, ec);
+        if (ec) {
+            std::cout << "\033[1;33m[Warning]: TOMASIC: could not keep a copy of " << powerFile << " (" << ec.message() << ")\033[0m"
+                      << std::endl;
         }
     }
 

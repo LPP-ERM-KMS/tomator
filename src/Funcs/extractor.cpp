@@ -505,6 +505,10 @@ int extract_general_ic(const char *json) {
         print_yellow("[Warning]: Parameter \"rf_refinements\" not found on \"ich\", using 2 \n");
         returnv = -1;
     }
+    if (!extract_integer_value(json_object, "rf_keep_every", &rf_keep_every)) {
+        print_yellow("[Warning]: Parameter \"rf_keep_every\" not found on \"ich\", using 0 (no copies kept) \n");
+        returnv = -1;
+    }
 
     free(json_object);
     return returnv; // Success

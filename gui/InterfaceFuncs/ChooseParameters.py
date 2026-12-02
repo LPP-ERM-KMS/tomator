@@ -176,6 +176,7 @@ class SimulationParamsApp(tk.Toplevel):
                 ("avlr", tk.DoubleVar(value=format(0.23, ".5e"))), 
                 ("rf_maxh (m)", tk.DoubleVar(value=format(0.003, ".5e"))),
                 ("rf_refinements", tk.IntVar(value=2)),
+                ("rf_keep_every", tk.IntVar(value=0)),
             ],
         )
 

@@ -71,7 +71,8 @@
         "alphalaw": 0.002,
         "HtoHD": 1.0,
         "rf_maxh": 0.003,
-        "rf_refinements": 2
+        "rf_refinements": 2,
+        "rf_keep_every": 0
     },
     "lhr": {
         "fracpne": 1.0,

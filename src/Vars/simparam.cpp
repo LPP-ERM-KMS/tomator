@@ -64,6 +64,7 @@ double avlr = 0.23;      // if bantlr == true, then this is the antenna vacuum r
 double alphalaw = 0.002; // else use alphalaw
 double rf_maxh = 0.003;     // 2D IC solver (2D1DTOMAS.py): base mesh size in m
 int rf_refinements = 2;     // 2D IC solver: adaptive refinement passes around the X-mode resonance
+int rf_keep_every = 0;      // keep a copy of every N-th RF result (PowerDeposition_<call>_t<tmain>.csv); 0 = off
 double HtoHD = 1.0;      // not used now (only for the KIPT RF module)
         //// ICH
 bool blhr = false;      // use kipt RF module
