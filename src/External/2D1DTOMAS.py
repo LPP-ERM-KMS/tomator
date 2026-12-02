@@ -1,14 +1,15 @@
 """
 2D version of the coupled 1D TOMAS script.
 
-  /tmp/DensAndTemp.csv  --(fast gaussian fit)-->  ne, Te, Ti on the 2D grid
-                        --(2D toroidal-mode solve)-->  fields
-                        --(line cut at z=0)-->  /tmp/PowerDeposition.csv  (eP, HP)
+  <workdir>/DensAndTemp.csv  --(fast gaussian fit)-->  ne, Te, Ti on the 2D grid
+                             --(2D toroidal-mode solve)-->  fields
+                             --(line cut at z=0)-->  <workdir>/PowerDeposition.csv  (eP, HP)
 
 Output format is identical to the 1D script: 1001 rows, columns eP,HP, W per
 meshpoint, scaled so that the total (e + ion) deposition sums to Power.
 
-Usage:  python pyrfplasma_2d_coupled.py [--maxh 0.003] [--maxn 0] [--refinements 0]
+Usage:  python 2D1DTOMAS.py [--workdir /tmp] [--R0 0.78] [--Ra 0.26] [--maxh 0.003] [--maxn 0] [--refinements 0]
+(Tomator's coupledBTOMASIC passes --workdir, --R0 and --Ra.)
 """
 import argparse
 import csv
@@ -28,6 +29,9 @@ from pyRFplasma.solve import Solve
 # Config
 # ============================================================
 ap = argparse.ArgumentParser()
+ap.add_argument("--workdir", default="/tmp", help="directory for the exchange files, log and mesh cache")
+ap.add_argument("--R0", type=float, default=0.780, help="major radius (m)")
+ap.add_argument("--Ra", type=float, default=0.260, help="minor radius (m)")
 ap.add_argument("--maxh", type=float, default=0.003)
 ap.add_argument("--maxn", type=int, default=0,
                 help="toroidal modes -maxn..maxn (1D script used 40; 2D script used 0)")
@@ -45,7 +49,7 @@ args = ap.parse_args()
 MAXH = args.maxh
 MAXN = args.maxn
 I = args.I
-R0, Ra, Rant = 0.780, 0.260, 0.210
+R0, Ra, Rant = args.R0, args.Ra, 0.210
 order_mesh = 3
 resolution = 1001                 # output points, as in the 1D script
 neutral_temperature = 55
@@ -53,9 +57,10 @@ species = "H"
 NE_FLOOR, T_FLOOR = 1e10, 0.1     # keep dielectric well-behaved far from the core
 GAS_FLOOR_REL = 1e-6              # neutral density floor, relative to its maximum
 REFINE_FRACTION, MIN_REFINEMENT = 0.15, 20
-CSV_IN, CSV_OUT = "/tmp/DensAndTemp.csv", "/tmp/PowerDeposition.csv"
+CSV_IN = os.path.join(args.workdir, "DensAndTemp.csv")
+CSV_OUT = os.path.join(args.workdir, "PowerDeposition.csv")
 
-logging.basicConfig(filename="/tmp/pyrfplasma.log", level=logging.INFO)
+logging.basicConfig(filename=os.path.join(args.workdir, "pyrfplasma.log"), level=logging.INFO)
 logger = logging.getLogger(__name__)
 logger.info("Started 2D")
 
@@ -79,7 +84,7 @@ cols = header.split(",")
 freq = float(cols[-2])
 Power = float(cols[-1]) * 1e3
 
-P = np.genfromtxt(CSV_IN, delimiter=",", skip_header=1)[1:]
+P = np.genfromtxt(CSV_IN, delimiter=",", skip_header=1)  # header already skipped: all rows are data
 col = lambda name: P[:, cols.index(name)]
 
 r = col("Ra") * 1e-2              # cm -> m
@@ -217,7 +222,7 @@ def build_mesh(maxh):
     return m
 
 
-cache = f"/tmp/2Dmesh_{MAXH}.pickle"
+cache = os.path.join(args.workdir, f"2Dmesh_{MAXH}_{R0}_{Ra}.pickle")
 with Timer("Mesh"):
     mesh = None
     if args.refinements == 0 and os.path.exists(cache):
