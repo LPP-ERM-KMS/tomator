@@ -263,6 +263,7 @@ class SimulationParamsApp(tk.Toplevel):
                 ("bedge", tk.BooleanVar(value=True)),
                 ("bpol", tk.BooleanVar(value=True)),
                 ("vdrift", tk.BooleanVar(value=True)),
+                ("bvdrift_recycle", tk.BooleanVar(value=False)),
                 ("bcoll", tk.BooleanVar(value=True)),
             ],
         )

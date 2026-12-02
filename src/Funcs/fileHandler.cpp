@@ -1,5 +1,8 @@
 #include "fileHandler.h"
 
+#include <cstdlib>
+#include <initializer_list>
+
 void infile(string name) {
 
     // Construct the input filename
@@ -54,58 +57,73 @@ void infile(string name) {
         }
     }
 
-    // Save the data to the global variables
-    for (long unsigned int i = 0; i < allData.size(); i++) {
-        int im = i;
-        nr.ne[im] = allData[i][headerMap["ne"]];
-        Er.Ee[im] = allData[i][headerMap["Ee"]];
-        nr.xne[im] = allData[i][headerMap["xne"]];
-        Er.xEe[im] = allData[i][headerMap["xEe"]];
-        nr.nH[im] = allData[i][headerMap["nH"]];
-        Er.EH[im] = allData[i][headerMap["EH"]];
-        nr.xnH[im] = allData[i][headerMap["xnH"]];
-        Er.xEH[im] = allData[i][headerMap["xEH"]];
-        nr.nH2[im] = allData[i][headerMap["nH2"]];
-        Er.EH2[im] = allData[i][headerMap["EH2"]];
-        nr.xnH2[im] = allData[i][headerMap["xnH2"]];
-        Er.xEH2[im] = allData[i][headerMap["xEH2"]];
-        nr.nHi[im] = allData[i][headerMap["nHi"]];
-        Er.EHi[im] = allData[i][headerMap["EHi"]];
-        nr.xnHi[im] = allData[i][headerMap["xnHi"]];
-        Er.xEHi[im] = allData[i][headerMap["xEHi"]];
-        nr.nH2i[im] = allData[i][headerMap["nH2i"]];
-        Er.EH2i[im] = allData[i][headerMap["EH2i"]];
-        nr.xnH2i[im] = allData[i][headerMap["xnH2i"]];
-        Er.xEH2i[im] = allData[i][headerMap["xEH2i"]];
-        nr.nH3i[im] = allData[i][headerMap["nH3i"]];
-        Er.EH3i[im] = allData[i][headerMap["EH3i"]];
-        nr.xnH3i[im] = allData[i][headerMap["xnH3i"]];
-        Er.xEH3i[im] = allData[i][headerMap["xEH3i"]];
-        nr.nHeI[im] = allData[i][headerMap["nHeI"]];
-        Er.EHeI[im] = allData[i][headerMap["EHeI"]];
-        nr.xnHeI[im] = allData[i][headerMap["xnHeI"]];
-        Er.xEHeI[im] = allData[i][headerMap["xEHeI"]];
-        nr.nHeII[im] = allData[i][headerMap["nHeII"]];
-        Er.EHeII[im] = allData[i][headerMap["EHeII"]];
-        nr.xnHeII[im] = allData[i][headerMap["xnHeII"]];
-        Er.xEHeII[im] = allData[i][headerMap["xEHeII"]];
-        nr.nHeIII[im] = allData[i][headerMap["nHeIII"]];
-        Er.EHeIII[im] = allData[i][headerMap["EHeIII"]];
-        nr.xnHeIII[im] = allData[i][headerMap["xnHeIII"]];
-        Er.xEHeIII[im] = allData[i][headerMap["xEHeIII"]];
-        nr.nCI[im] = allData[i][headerMap["nCI"]];
-        nr.xnCI[im] = allData[i][headerMap["xnCI"]];
-        nr.nCII[im] = allData[i][headerMap["nCII"]];
-        nr.xnCII[im] = allData[i][headerMap["xnCII"]];
-        nr.nCIII[im] = allData[i][headerMap["nCIII"]];
-        nr.xnCIII[im] = allData[i][headerMap["xnCIII"]];
-        nr.nCIV[im] = allData[i][headerMap["nCIV"]];
-        nr.xnCIV[im] = allData[i][headerMap["xnCIV"]];
-        nr.nCV[im] = allData[i][headerMap["nCV"]];
-        nr.xnCV[im] = allData[i][headerMap["xnCV"]];
+    if (allData.empty()) {
+        cerr << "Restart file " << name << " contains no data rows" << endl;
+        exit(EXIT_FAILURE);
+    }
+    if ((int)allData.size() != NMESHP) {
+        cerr << "Restart file " << name << " has " << allData.size()
+             << " rows at tmain, expected NMESHP = " << NMESHP << endl;
+        exit(EXIT_FAILURE);
     }
 
-    tmain = allData[0][headerMap["tmain"]];
+    // Column lookup: try each name in order, abort if none exists.
+    // (std::map::operator[] would silently return column 0 = tmain.)
+    auto col = [&](std::initializer_list<const char *> names) -> size_t {
+        for (const char *n : names) {
+            auto it = headerMap.find(n);
+            if (it != headerMap.end()) return it->second;
+        }
+        cerr << "Restart file " << name << " is missing column '" << *names.begin() << "'" << endl;
+        exit(EXIT_FAILURE);
+    };
+
+    // Destination array and accepted column names. The writer labels the
+    // derivatives "d*" (dne, dEe, dnH, ...); older files used "x*".
+    struct Field {
+        double *dest;
+        std::initializer_list<const char *> names;
+    };
+    const Field fields[] = {
+        {nr.ne, {"ne"}},           {Er.Ee, {"Ee"}},
+        {nr.xne, {"dne", "xne"}},  {Er.xEe, {"dEe", "xEe"}},
+        {nr.nH, {"nH"}},           {Er.EH, {"EH"}},
+        {nr.xnH, {"dnH", "xnH"}},  {Er.xEH, {"dEH", "xEH"}},
+        {nr.nH2, {"nH2"}},         {Er.EH2, {"EH2"}},
+        {nr.xnH2, {"dnH2", "xnH2"}}, {Er.xEH2, {"dEH2", "xEH2"}},
+        {nr.nHi, {"nHi"}},         {Er.EHi, {"EHi"}},
+        {nr.xnHi, {"dnHi", "xnHi"}}, {Er.xEHi, {"dEHi", "xEHi"}},
+        {nr.nH2i, {"nH2i"}},       {Er.EH2i, {"EH2i"}},
+        {nr.xnH2i, {"dnH2i", "xnH2i"}}, {Er.xEH2i, {"dEH2i", "xEH2i"}},
+        {nr.nH3i, {"nH3i"}},       {Er.EH3i, {"EH3i"}},
+        {nr.xnH3i, {"dnH3i", "xnH3i"}}, {Er.xEH3i, {"dEH3i", "xEH3i"}},
+        {nr.nHeI, {"nHeI"}},       {Er.EHeI, {"EHeI"}},
+        {nr.xnHeI, {"dnHeI", "xnHeI"}}, {Er.xEHeI, {"dEHeI", "xEHeI"}},
+        {nr.nHeII, {"nHeII"}},     {Er.EHeII, {"EHeII"}},
+        {nr.xnHeII, {"dnHeII", "xnHeII"}}, {Er.xEHeII, {"dEHeII", "xEHeII"}},
+        {nr.nHeIII, {"nHeIII"}},   {Er.EHeIII, {"EHeIII"}},
+        {nr.xnHeIII, {"dnHeIII", "xnHeIII"}}, {Er.xEHeIII, {"dEHeIII", "xEHeIII"}},
+        {nr.nCI, {"nCI"}},         {nr.xnCI, {"xnCI"}},
+        {nr.nCII, {"nCII"}},       {nr.xnCII, {"xnCII"}},
+        {nr.nCIII, {"nCIII"}},     {nr.xnCIII, {"xnCIII"}},
+        {nr.nCIV, {"nCIV"}},       {nr.xnCIV, {"xnCIV"}},
+        {nr.nCV, {"nCV"}},         {nr.xnCV, {"xnCV"}},
+    };
+
+    // Save the data to the global variables
+    for (const Field &f : fields) {
+        const size_t c = col(f.names);
+        for (int im = 0; im < NMESHP; ++im) {
+            if (c >= allData[im].size()) {
+                cerr << "Restart file " << name << ": row " << im << " is too short for column '"
+                     << *f.names.begin() << "'" << endl;
+                exit(EXIT_FAILURE);
+            }
+            f.dest[im] = allData[im][c];
+        }
+    }
+
+    tmain = allData[0][col({"tmain"})];
 
     dtnew = dtinit;
 

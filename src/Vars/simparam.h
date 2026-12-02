@@ -204,6 +204,7 @@ extern bool btranspneut;
 extern bool bedge;
 extern bool bpol;
 extern bool vdrift;
+extern bool bvdrift_recycle;
 extern bool bcoll;
 extern bool fixedTe;
 

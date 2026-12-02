@@ -2,154 +2,144 @@
 #include "../Vars/simparam.h"
 #include "transport.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <sys/wait.h>
 #include <unistd.h>
+#include <algorithm>
+#include <cmath>
 #include <iostream>
 #include <fstream>
 #include <sstream>
 #include <vector>
 #include <string>
 
-void bTOMASIC_func(const double &freq) {
-    //# Write to csv file
-    //## open and initialize in /tmp
-    std::ofstream csvwritefile;
-    csvwritefile.open("/tmp/DensAndTemp.csv"); 
-    csvwritefile << "Ra,Ne,Te,nHi,THi,nH,nH2,";
-    csvwritefile << freq;
-    csvwritefile << ",";
-    csvwritefile << Prf;
-    csvwritefile << "\n";
-    //## write arrays
-    for (int i=0; i<NMESHP; i++)
-        {
-            csvwritefile << aR[i];
-            csvwritefile << ",";
-            // e and H^+
-            csvwritefile << nr.ne[i];
-            csvwritefile << ",";
-            csvwritefile << Tr.Te[i];
-            csvwritefile << ",";
-            csvwritefile << nr.nHi[i];
-            csvwritefile << ",";
-            csvwritefile << Tr.THi[i];
-            csvwritefile << ",";
-            // H and H2
-            csvwritefile << nr.nH[i];
-            csvwritefile << ",";
-            csvwritefile << nr.nH2[i];
-            csvwritefile << "\n";
+// One private work directory per run, so parallel runs never share files.
+// Created on first use under $TMPDIR (or /tmp); override with TOMATOR_RF_WORKDIR.
+static const std::string &tomasicWorkDir() {
+    static std::string dir;
+    if (!dir.empty()) return dir;
+
+    if (const char *forced = std::getenv("TOMATOR_RF_WORKDIR")) {
+        dir = forced;
+        mkdir(dir.c_str(), 0700); // fine if it already exists
+    }
+    else {
+        const char *tmp = std::getenv("TMPDIR");
+        std::string tmpl = std::string(tmp ? tmp : "/tmp") + "/tomasic_XXXXXX";
+        std::vector<char> buf(tmpl.begin(), tmpl.end());
+        buf.push_back('\0');
+        if (mkdtemp(buf.data()) == nullptr) {
+            std::cerr << "\033[1;31m[ERROR] TOMASIC: cannot create work directory " << tmpl << "\033[0m" << std::endl;
+            exit(EXIT_FAILURE);
         }
-    csvwritefile.close(); 
-    //# Execute ngsolve sim and read result
-    //## Form command
-    std::string BaseFolder = std::getenv("TOMATORSOURCE");
-    std::string ScriptPosAdd = "/src/External/1DTOMAS.py";
-    std::string ScriptPos = BaseFolder + ScriptPosAdd;
-    std::string command = "python ";
-    command += ScriptPos;
-    //## Execution (also waits for the process to complete)
-    system(command.c_str());
-    //## read result
-    //### Create a vector of <string, double vector> pairs to store the result
+        dir = buf.data();
+    }
+    std::cout << "TOMASIC work directory: " << dir << std::endl;
+    return dir;
+}
+
+static void tomasicFail(const std::string &msg) {
+    std::cerr << "\033[1;31m[ERROR] TOMASIC: " << msg << "\033[0m" << std::endl;
+    exit(EXIT_FAILURE);
+}
+
+void bTOMASIC_func(const double &freq) {
+    const std::string &workdir = tomasicWorkDir();
+    const std::string densFile = workdir + "/DensAndTemp.csv";
+    const std::string powerFile = workdir + "/PowerDeposition.csv";
+    const std::string debugFile = workdir + "/TomatorArrays.csv";
+
+    //# Write density and temperature profiles for the RF solver
+    std::ofstream csvwritefile(densFile);
+    if (!csvwritefile) tomasicFail("cannot write " + densFile);
+    csvwritefile << "Ra,Ne,Te,nHi,THi,nH,nH2," << freq << "," << Prf << "\n";
+    for (int i = 0; i < NMESHP; i++) {
+        csvwritefile << aR[i] << ","
+                     << nr.ne[i] << "," << Tr.Te[i] << ","    // e
+                     << nr.nHi[i] << "," << Tr.THi[i] << ","  // H+
+                     << nr.nH[i] << "," << nr.nH2[i] << "\n"; // H and H2
+    }
+    csvwritefile.close();
+
+    //# Run the RF solver; never reuse an old result
+    std::remove(powerFile.c_str());
+
+    const char *src = std::getenv("TOMATORSOURCE");
+    if (!src) tomasicFail("environment variable TOMATORSOURCE not set");
+    const std::string script = std::string(src) + "/src/External/1DTOMAS.py";
+    std::ostringstream command;
+    command << "python \"" << script << "\" \"" << workdir << "\" " << R / 100.0 << " " << a / 100.0; // geometry in m
+    const int status = system(command.str().c_str());
+    if (status == -1 || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+        tomasicFail("RF solver failed (status " + std::to_string(status) + "), see " + workdir + "/pyrfplasma.log. Command: " + command.str());
+    }
+
+    //# Read the result: header line, then one row per mesh point
+    std::ifstream myFile(powerFile);
+    if (!myFile.is_open()) tomasicFail("RF solver did not write " + powerFile);
+
     std::vector<std::pair<std::string, std::vector<double>>> result;
-
-    // Create an input filestream
-    std::ifstream myFile("/tmp/PowerDeposition.csv");
-
-    // Make sure the file is open
-    if(!myFile.is_open()) throw std::runtime_error("Could not open file");
-
-    // Helper vars
     std::string line, colname;
     double val;
 
-    // Read the column names
-    if(myFile.good())
-    {
-        // Extract the first line in the file
-        std::getline(myFile, line);
-
-        // Create a stringstream from line
+    if (std::getline(myFile, line)) {
         std::stringstream ss(line);
-
-        // Extract each column name
-        while(std::getline(ss, colname, ',')){
-            // Initialize and add <colname, int vector> pairs to result
-            result.push_back({colname, std::vector<double> {}});
+        while (std::getline(ss, colname, ',')) {
+            result.push_back({colname, std::vector<double>{}});
         }
     }
+    if (result.size() < 2) tomasicFail(powerFile + " needs at least 2 columns (eP, HP)");
 
-    // Read data, line by line
-    while(std::getline(myFile, line))
-    {
-        // Create a stringstream of the current line
+    while (std::getline(myFile, line)) {
         std::stringstream ss(line);
-
-        // Keep track of the current column index
-        int colIdx = 0;
-
-        // Extract each double
-        while(ss >> val){
-
-            // Add the current integer to the 'colIdx' column's values vector
-            result.at(colIdx).second.push_back(val);
-
-            // If the next token is a comma, ignore it and move on
-            if(ss.peek() == ',') ss.ignore();
-
-            // Increment the column index
+        size_t colIdx = 0;
+        while (ss >> val) {
+            if (colIdx >= result.size()) tomasicFail(powerFile + " has more values than header columns");
+            result[colIdx].second.push_back(val);
+            if (ss.peek() == ',') ss.ignore();
             colIdx++;
         }
     }
+    for (int c = 0; c < 2; ++c) {
+        if ((int)result[c].second.size() != NMESHP) {
+            tomasicFail(powerFile + ": column '" + result[c].first + "' has " + std::to_string(result[c].second.size()) +
+                        " rows, expected NMESHP = " + std::to_string(NMESHP));
+        }
+    }
+
+    //# Convert W per mesh point to eV/(cm^3 s): divide by the volume of each cell.
+    // Cell = toroidal ring of width dr times the vertical chord of the (elliptic) cross-section
+    // with horizontal half-axis a and vertical half-axis b, centred at R.
     double ScaleFactor[NMESHP];
-    double CutCircleHeight; // toroidal area of element
-    double b = 26.0;
     #pragma omp parallel for
-    for (int i = 0; i < NMESHP-1; ++i) {
-	    double FlatArea = pi*(pow(aR[i+1],2.0)-pow(aR[i],2.0));
-        if ((78.0-24.0<aR[i]) && (aR[i]<78.0+24.0)) {
-            CutCircleHeight = 2.0*b*sqrt(1.0-pow((aR[i]-78.0)/b,2.0));
-        }
-        else{
-            CutCircleHeight = 2.0*b*sqrt(1.0-pow((26.0-1.0)/b,2.0));
-        }
-        ScaleFactor[i] = 6.241509074461e18/(CutCircleHeight*FlatArea); //W per meshpoint to eV/cm^3s
+    for (int i = 0; i < NMESHP; ++i) {
+        const double r1 = aR[i];
+        const double r2 = (i < NMESHP - 1) ? aR[i + 1] : aR[i] + (aR[i] - aR[i - 1]); // last cell: same width as previous
+        const double FlatArea = pi * (r2 * r2 - r1 * r1);
+        const double x = std::min(std::fabs(aR[i] - R), a - 1.0); // stay 1 cm inside the wall
+        const double CutCircleHeight = 2.0 * b * sqrt(1.0 - pow(x / a, 2.0));
+        ScaleFactor[i] = 6.241509074461e18 / (CutCircleHeight * FlatArea); // W per meshpoint to eV/cm^3s
     }
     for (int id = 0; id < NMESHP; ++id) {
-        PRFe_array[id] = ScaleFactor[id]*result.at(0).second[id];  //(eV/cm^3s)
-        PRFHi_array[id] = ScaleFactor[id]*result.at(1).second[id]; //(eV/cm^3s)
+        PRFe_array[id] = ScaleFactor[id] * result[0].second[id];  //(eV/cm^3s)
+        PRFHi_array[id] = ScaleFactor[id] * result[1].second[id]; //(eV/cm^3s)
         PRFH2i_array[id] = 0.0;
         PRFH3i_array[id] = 0.0;
         PRFHeII_array[id] = 0.0;
         PRFHeIII_array[id] = 0.0;
     }
-    //# Write to csv file, to make sure it checks out
-    //## open and initialize in /tmp
-    std::ofstream csvwritedebugfile;
-    csvwritedebugfile.open("/tmp/TomatorArrays.csv"); 
-    csvwritedebugfile << "id,aR[id],PRFe,PRFHi,nH,nH_2\n";
-    //## write arrays
-    for (int i=0; i<NMESHP; i++)
-        {
-            csvwritedebugfile << i;
-            csvwritedebugfile << ",";
-            csvwritedebugfile << aR[i];
-            csvwritedebugfile << ",";
-            // e and H^+
-            csvwritedebugfile << PRFe_array[i];
-            csvwritedebugfile << ",";
-            csvwritedebugfile << PRFHi_array[i];
-            csvwritedebugfile << ",";
-            // H and H2
-            csvwritedebugfile << nr.nH[i];
-            csvwritedebugfile << ",";
-            csvwritedebugfile << nr.nH2[i];
-            csvwritedebugfile << "\n";
-        }
-    csvwritedebugfile.close(); 
 
+    //# Debug output, to check the conversion
+    std::ofstream csvwritedebugfile(debugFile);
+    csvwritedebugfile << "id,aR[id],PRFe,PRFHi,nH,nH_2\n";
+    for (int i = 0; i < NMESHP; i++) {
+        csvwritedebugfile << i << "," << aR[i] << ","
+                          << PRFe_array[i] << "," << PRFHi_array[i] << ","
+                          << nr.nH[i] << "," << nr.nH2[i] << "\n";
+    }
+    csvwritedebugfile.close();
 }

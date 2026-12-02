@@ -71,10 +71,10 @@ void extractData(ReactionData *reaction, FILE *texFile) {
     }
 }
 
-void initReactionDataMap(char *fileName) {
+void initReactionDataMap(const char *fileName) {
     FILE *texFile = fopen(fileName, "r");
     if (texFile == NULL) {
-        printf("\033[1;31m[ERROR] TOMATORSOURCE not set\n");
+        printf("\033[1;31m[ERROR] cannot open reaction data file %s\033[0m\n", fileName);
         exit(EXIT_FAILURE);
     }
 

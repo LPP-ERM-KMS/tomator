@@ -720,6 +720,10 @@ int extract_physics_to_include(const char *json) {
         print_yellow("[Warning]: Parameter \"vdrift\" not found on \"physics to include\" \n");
         returnv = -1;
     }
+    if (!extract_boolean_value(json_object, "bvdrift_recycle", &bvdrift_recycle)) {
+        print_yellow("[Warning]: Parameter \"bvdrift_recycle\" not found on \"physics to include\", using false \n");
+        returnv = -1;
+    }
     if (!extract_boolean_value(json_object, "bcoll", &bcoll)) {
         print_yellow("[Warning]: Parameter \"bcoll\" not found on \"physics to include\" \n");
         returnv = -1;

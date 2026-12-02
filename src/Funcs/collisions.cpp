@@ -1349,9 +1349,12 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
         /////////////////////
         //// Impurities Te (bimpur)
         /////////////////////
-        if ((bimpur) && (nCI > 0.0)) // correct Te and reaction rates
+        if (bimpur) // carbon ionisation and line radiation, for every charge state present
         {
             double Tx = Te / 1000.0;
+            // Guard against negative impurity densities (no floor on carbon, see timeStep)
+            const double nC1 = std::max(nCI, 0.0), nC2 = std::max(nCII, 0.0), nC3 = std::max(nCIII, 0.0),
+                         nC4 = std::max(nCIV, 0.0), nC5 = std::max(nCV, 0.0);
             static double exp1I = 0.0;
             static double exp1II = 0.0;
             static double exp2III = 0.0;
@@ -1360,19 +1363,19 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
             //     if Tec<0.1
             //         Tec=0.1;
             //     end
-            knn = RRC(IC1, Te) * ne * nCI; // cout << k << "  " ;
+            knn = RRC(IC1, Te) * ne * nC1; // cout << k << "  " ;
             dnCI += -knn;
             dnCII += +knn;
             dne += +knn;
-            knn = RRC(IC2, Te) * ne * nCII; // cout << k << "  " ;
+            knn = RRC(IC2, Te) * ne * nC2; // cout << k << "  " ;
             dnCII += -knn;
             dnCIII += +knn;
             dne += +knn;
-            knn = RRC(IC3, Te) * ne * nCIII; // cout << k << "  " ;
+            knn = RRC(IC3, Te) * ne * nC3; // cout << k << "  " ;
             dnCIII += -knn;
             dnCIV += +knn;
             dne += +knn;
-            knn = RRC(IC4, Te) * ne * nCIV; // cout << k << endl;
+            knn = RRC(IC4, Te) * ne * nC4; // cout << k << endl;
             dnCIV += -knn;
             dnCV += +knn;
             dne += +knn;
@@ -1394,7 +1397,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
             exp2III = (CIIIa1 * exp(-CIIIa2 / pow(Tx, CIIIa3)) / (1 + CIIIa4 * pow(Tx, CIIIa5) + CIIIa6 * pow(Tx, CIIIa7))) * 1.0e-33 * 1.0e6; // Wcm3
             exp1IV = (CIVa1 * exp(-CIVa2 / pow(Tx, CIVa3)) / (pow(Tx, CIVa4) + CIVa5 * pow(Tx, CIVa6))) * 1e-33 * 1e6;                         // Wcm3
             exp4V = (CVa1 * exp(-CVa2 / pow(Tx, CVa3)) / (pow(Tx, CVa4) + CVa5 * pow(Tx, CVa6)) + CVa7 * pow(Tx, CVa8)) * 1e-33 * 1e6;         // Wcm3
-            dEe += -2.0 / 3.0 * (exp1I * nCI + exp1II * nCII + exp2III * nCIII + exp1IV * nCIV + exp4V * nCV) * ne / qe;
+            dEe += -2.0 / 3.0 * (exp1I * nC1 + exp1II * nC2 + exp2III * nC3 + exp1IV * nC4 + exp4V * nC5) * ne / qe;
             //- exp1IV  *(nH20+nHeI0)*Imp/100*ne/qe...
             //- exp4V   *(nH20+nHeI0)*Imp/100*ne/qe ;
             // cout << exp1I << "  " << exp1II << "  " << exp2III << "  " << exp1IV << "  " << exp4V << endl;

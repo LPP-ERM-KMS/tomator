@@ -115,6 +115,7 @@ bool btranspneut = true;
 bool bedge = true;
 bool bpol = true;
 bool vdrift = true;
+bool bvdrift_recycle = false; // return vertically drifted H/He ions as neutrals (H2, HeI) at Ta0, like the limiters
 bool bcoll = true;
 
 // INITIAL CONDITIONS

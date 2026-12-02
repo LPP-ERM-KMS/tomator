@@ -1,4 +1,6 @@
 import csv
+import os
+import sys
 import time
 import pickle
 import numpy as np
@@ -9,7 +11,13 @@ from netgen.meshing import *
 from pyRFplasma.helpeqs import Gaussian
 import logging
 
-with open('/tmp/DensAndTemp.csv') as f:
+# Usage: python 1DTOMAS.py [workdir] [R0 (m)] [Ra (m)]
+# Without arguments the old behaviour (/tmp, R0 = 0.78 m, Ra = 0.26 m) is kept.
+workdir = sys.argv[1] if len(sys.argv) > 1 else '/tmp'
+def wpath(name):
+    return os.path.join(workdir, name)
+
+with open(wpath('DensAndTemp.csv')) as f:
     info = str(f.readline().strip('\n'))
 infostring = info.split(",")
 freq = float(info.split(",")[-2])
@@ -19,33 +27,33 @@ def movingaverage(interval, window_size):
     window = np.ones(int(window_size))/float(window_size)
     return np.convolve(interval, window, 'same')
 
-Profiles = np.genfromtxt('/tmp/DensAndTemp.csv', delimiter=',',skip_header=1)
+Profiles = np.genfromtxt(wpath('DensAndTemp.csv'), delimiter=',',skip_header=1) # header already skipped: all rows are data
 
 logger = logging.getLogger(__name__)
-logging.basicConfig(filename='/tmp/pyrfplasma.log', level=logging.INFO)
+logging.basicConfig(filename=wpath('pyrfplasma.log'), level=logging.INFO)
 logger.info('Started')
 
 #--------------------#
 # Machine definition #
 #--------------------#
-r_ = Profiles[1:,infostring.index("Ra")]*1e-2 #in cm
-ne = Profiles[1:,infostring.index("Ne")]*1e6 #in cm^-3
-Te = Profiles[1:,infostring.index("Te")]
-ni = Profiles[1:,infostring.index("nHi")]*1e6 #in cm^-3
-Ti = Profiles[1:,infostring.index("THi")]
-gasn = {"H":Profiles[1:,infostring.index("nH")]*1e6,"H2":Profiles[1:,infostring.index("nH2")]*1e6} #moet nog gelezen worden
+r_ = Profiles[:,infostring.index("Ra")]*1e-2 #in cm
+ne = Profiles[:,infostring.index("Ne")]*1e6 #in cm^-3
+Te = Profiles[:,infostring.index("Te")]
+ni = Profiles[:,infostring.index("nHi")]*1e6 #in cm^-3
+Ti = Profiles[:,infostring.index("THi")]
+gasn = {"H":Profiles[:,infostring.index("nH")]*1e6,"H2":Profiles[:,infostring.index("nH2")]*1e6} #moet nog gelezen worden
 
 TEST=False
 TEMP="CXD"
 logger = logging.getLogger(__name__)
-logging.basicConfig(filename='/tmp/pyrfplasma.log', level=logging.INFO)
+logging.basicConfig(filename=wpath('pyrfplasma.log'), level=logging.INFO)
 logger.info('Started')
 
 tic = time.time()
 
 I = 2200 #A
-R0 = 0.780 #major radius
-Ra = 0.260 #minor radius
+R0 = float(sys.argv[2]) if len(sys.argv) > 2 else 0.780 #major radius (m)
+Ra = float(sys.argv[3]) if len(sys.argv) > 3 else 0.260 #minor radius (m)
 Rant = 0.210 #antenna
 MAXH=0.0008
 resolution = 1001 #for tomator
@@ -61,7 +69,7 @@ R_ = np.linspace(R0-Ra,R0+Ra,resolution)
 #R2 = R_[R_ >= R0+Rant]
 
 try: 
-    with open('/tmp/1Dmesh.pickle', 'rb') as file:
+    with open(wpath('1Dmesh.pickle'), 'rb') as file:
         mesh = pickle.load(file)
 except:
     nnodes = R.size
@@ -101,8 +109,8 @@ except:
 
     #%% Meshing
     mesh = ngs.Mesh(unit_cell)
-    meshw = open('/tmp/1Dmesh.pickle', 'wb')
-    pickle.dump(mesh,meshw)
+    with open(wpath('1Dmesh.pickle'), 'wb') as meshw:
+        pickle.dump(mesh,meshw)
 
 
 
@@ -178,7 +186,7 @@ for i,r in enumerate(R_):
         HP[i] = 1e-12
 HP = [hp if hp>= 0 else 0 for hp in HP]
 
-with open('/tmp/PowerDeposition.csv', 'w', newline='') as csvfile:
+with open(wpath('PowerDeposition.csv'), 'w', newline='') as csvfile:
     spamwriter = csv.writer(csvfile, delimiter=',')
     spamwriter.writerow(['eP','HP'])
     for i in range(len(TP)):

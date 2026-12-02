@@ -103,9 +103,7 @@ int main(int argc, char *argv[]) {
         }
         string basefolder = std::getenv("TOMATORSOURCE");
         string filename_ = basefolder + "/src/SimParams/Public/hydhel.tex";
-        int n = filename_.length();
-        char filename[n];
-        std::strcpy(filename,filename_.c_str());
+        const char *filename = filename_.c_str();
 
         if (timeSteps > 0) {
             initReactionDataMap(filename);

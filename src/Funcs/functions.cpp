@@ -400,7 +400,6 @@ double ndamp(double dens) {
 void limiters() {
 
     double Tauion;
-    double gEe = 1.0;
     double Z = 1.0;  // charge state
     double mu = 1.0; // mass unit
 
@@ -566,8 +565,10 @@ void vdrift_function() {
         dEr.dEHi[im] -= Er.EHi[im] / (Tauion / gEe);
         dnr.dne[im] -= Z * nr.nHi[im] / Tauion;
         dEr.dEe[im] -= Z * nr.nHi[im] / (Tauion / gEe) * Tr.Te[im] * 3.0 / 2.0;
-        // dnr.dnH2[im] += 0.5*nr.nHi[im] / Tauion;
-        // dEr.dEH2[im] += 0.5*nr.nHi[im] / Tauion  *3.0/2.0*Ta0;
+        if (bvdrift_recycle) { // lost ions return as neutrals at Ta0 (same as limiters)
+            dnr.dnH2[im] += 0.5 * nr.nHi[im] / Tauion;
+            dEr.dEH2[im] += 0.5 * nr.nHi[im] / Tauion * 3.0 / 2.0 * Ta0;
+        }
 
         Z = 1.0;
 	// mu=2.0;
@@ -584,8 +585,10 @@ void vdrift_function() {
         dEr.dEH2i[im] -= Er.EH2i[im] / (Tauion / gEe);
         dnr.dne[im] -= Z * nr.nH2i[im] / Tauion;
         dEr.dEe[im] -= Z * nr.nH2i[im] / (Tauion / gEe) * Tr.Te[im] * 3.0 / 2.0;
-        // dnr.dnH2[im] += 1.0*nr.nH2i[im] / Tauion;
-        // dEr.dEH2[im] += 1.0*nr.nH2i[im] / Tauion  *3.0/2.0*Ta0;
+        if (bvdrift_recycle) { // lost ions return as neutrals at Ta0 (same as limiters)
+            dnr.dnH2[im] += 1.0 * nr.nH2i[im] / Tauion;
+            dEr.dEH2[im] += 1.0 * nr.nH2i[im] / Tauion * 3.0 / 2.0 * Ta0;
+        }
 
         Z = 1.0;
 	// mu=3.0;
@@ -594,8 +597,10 @@ void vdrift_function() {
         dEr.dEH3i[im] -= Er.EH3i[im] / (Tauion / gEe);
         dnr.dne[im] -= Z * nr.nH3i[im] / Tauion;
         dEr.dEe[im] -= Z * nr.nH3i[im] / (Tauion / gEe) * Tr.Te[im] * 3.0 / 2.0;
-        //dnr.dnH2[im] += 1.5 * nr.nH3i[im] / Tauion;
-        //dEr.dEH2[im] += 1.5 * nr.nH3i[im] / Tauion * 3.0 / 2.0 * Ta0;
+        if (bvdrift_recycle) { // lost ions return as neutrals at Ta0 (same as limiters)
+            dnr.dnH2[im] += 1.5 * nr.nH3i[im] / Tauion;
+            dEr.dEH2[im] += 1.5 * nr.nH3i[im] / Tauion * 3.0 / 2.0 * Ta0;
+        }
 
         Z = 1.0;
 	// mu=4.0;
@@ -612,8 +617,10 @@ void vdrift_function() {
         dEr.dEHeII[im] -= Er.EHeII[im] / (Tauion / gEe);
         dnr.dne[im] -= Z * nr.nHeII[im] / Tauion;
         dEr.dEe[im] -= Z * nr.nHeII[im] / (Tauion / gEe) * Tr.Te[im] * 3.0 / 2.0;
-        // dnr.dnHeI[im] += nr.nHeII[im] / Tauion;
-        // dEr.dEHeI[im] += nr.nHeII[im] / Tauion  *3.0/2.0*Ta0;
+        if (bvdrift_recycle) { // lost ions return as neutrals at Ta0 (same as limiters)
+            dnr.dnHeI[im] += nr.nHeII[im] / Tauion;
+            dEr.dEHeI[im] += nr.nHeII[im] / Tauion * 3.0 / 2.0 * Ta0;
+        }
 
         Z = 2.0;
 	// mu=4.0;
@@ -630,8 +637,10 @@ void vdrift_function() {
         dEr.dEHeIII[im] -= Er.EHeIII[im] / (Tauion / gEe);
         dnr.dne[im] -= Z * nr.nHeIII[im] / Tauion;
         dEr.dEe[im] -= Z * nr.nHeIII[im] / (Tauion / gEe) * Tr.Te[im] * 3.0 / 2.0;
-        // dnr.dnHeI[im] += nr.nHeIII[im] / Tauion;
-        // dEr.dEHeI[im] += nr.nHeIII[im] / Tauion  *3.0/2.0*Ta0;
+        if (bvdrift_recycle) { // lost ions return as neutrals at Ta0 (same as limiters)
+            dnr.dnHeI[im] += nr.nHeIII[im] / Tauion;
+            dEr.dEHeI[im] += nr.nHeIII[im] / Tauion * 3.0 / 2.0 * Ta0;
+        }
 
         if (bimpur) {
             Z = 1.0;

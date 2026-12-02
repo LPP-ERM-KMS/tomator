@@ -103,7 +103,7 @@ struct ReactionData {
 /// Help functions
 //////////////////////////////////////////////////////////////////////////////////
 void extractData(ReactionData *reaction, FILE *texFile);
-void initReactionDataMap(char *fileName);
+void initReactionDataMap(const char *fileName);
 double kcalc(double Rfit[9], double T);
 double kcalc2d(double Rfit2d[9][9], double E, double T);
 int findindex(double arr[], int size, double val);
