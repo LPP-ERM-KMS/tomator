@@ -28,6 +28,7 @@
         "bnefix": false,
         "bTOMAS": false,
         "bTOMASIC": true,
+        "bTOMASEC_ARTHUR": false,
         "bproptone": false,
         "blhr": false,
         "bmanuel": false,
@@ -43,7 +44,9 @@
         "widthech": 1.87,
         "echbackground": 1e-07,
         "harmonic": 2.0,
-        "muw": 0.01
+        "muw": 0.01,
+        "ec_polarisation": "X",
+        "ec_maxh": 0.0008
     },
     "gray":{},
     "ram":{},
@@ -70,6 +73,7 @@
         "avlr": 0.23,
         "alphalaw": 0.002,
         "HtoHD": 1.0,
+        "rf_ic_solver": "2D",
         "rf_maxh": 0.003,
         "rf_refinements": 2,
         "rf_keep_every": 0

@@ -102,6 +102,10 @@ void coupledpower(const double &freq, double &alr) //, double PTEST[] )
         bTOMASIC_func(freq);
     }
 
+    if (bTOMASEC_ARTHUR) {
+        bTOMASEC_ARTHUR_func(freq);
+    }
+
     //////////////////////////////////////////
     /////// Manuel - deposition on ECR ///////
     //////////////////////////////////////////
@@ -114,7 +118,7 @@ void coupledpower(const double &freq, double &alr) //, double PTEST[] )
         bICWC_func();
     }
 
-    if ((tmain < (1.02 * dtpramp)) & !(bmanuel | bICWC | bTOMASIC)) {
+    if ((tmain < (1.02 * dtpramp)) & !(bmanuel | bICWC | bTOMASIC | bTOMASEC_ARTHUR)) {
         for (int id = 0; id < NMESHP; ++id) {
             PRFe_array[id] = PRFe_array[id] * ((tmain + 0.02 * dtpramp) / (1.02 * dtpramp));
             PRFHi_array[id] = PRFHi_array[id] * ((tmain + 0.02 * dtpramp) / (1.02 * dtpramp));

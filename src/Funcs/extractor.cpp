@@ -339,6 +339,11 @@ int extract_type(const char *json) {
         returnv = -1;
     }
 
+    if (!extract_boolean_value(json_object, "bTOMASEC_ARTHUR", &bTOMASEC_ARTHUR)) {
+        printf("[Warning]: Parameter \"bTOMASEC_ARTHUR\" not found on \"type\", using false \n");
+        returnv = -1;
+    }
+
     if (!extract_boolean_value(json_object, "bnopower", &bnopower)) {
         printf("[Warning]: Parameter \"bnopower\" not found on \"type\" \n");
         returnv = -1;
@@ -400,6 +405,15 @@ int extract_general_ec(const char *json) {
     }
     if (!extract_double_value(json_object, "muw", &muw)) {
         print_yellow("[Warning]: Parameter \"muw\" not found on \"ech\" \n");
+        returnv = -1;
+    }
+
+    if (!extract_string_value(json_object, "ec_polarisation", ec_polarisation)) {
+        print_yellow("[Warning]: Parameter \"ec_polarisation\" not found on \"ech\", using \"X\" \n");
+        returnv = -1;
+    }
+    if (!extract_double_value(json_object, "ec_maxh", &ec_maxh)) {
+        print_yellow("[Warning]: Parameter \"ec_maxh\" not found on \"ech\", using 0.0008 m \n");
         returnv = -1;
     }
 
@@ -503,6 +517,10 @@ int extract_general_ic(const char *json) {
     }
     if (!extract_integer_value(json_object, "rf_refinements", &rf_refinements)) {
         print_yellow("[Warning]: Parameter \"rf_refinements\" not found on \"ich\", using 2 \n");
+        returnv = -1;
+    }
+    if (!extract_string_value(json_object, "rf_ic_solver", rf_ic_solver)) {
+        print_yellow("[Warning]: Parameter \"rf_ic_solver\" not found on \"ich\", using \"2D\" \n");
         returnv = -1;
     }
     if (!extract_integer_value(json_object, "rf_keep_every", &rf_keep_every)) {

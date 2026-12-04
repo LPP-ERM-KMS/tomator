@@ -53,6 +53,7 @@ extern bool bram;
 
 extern bool bTOMAS; // extern    double pecabs0[] = {0.0020, 0.0020, 0.0020, 0.0020, 0.0020, 0.0020, 0.0020}; // percentage of power coupled
 extern bool bTOMASIC; 
+extern bool bTOMASEC_ARTHUR;
 extern double muw;
 extern double Rdep1;
 extern double PRdep1; // % O-wave
@@ -121,6 +122,9 @@ extern double pH2;   // mbar
 extern double rf_maxh;
 extern int rf_refinements;
 extern int rf_keep_every;
+extern std::string rf_ic_solver;
+extern std::string ec_polarisation;
+extern double ec_maxh;
 extern double HtoHD; // only for the KIPT RF module, not functional anymore at the moment
 
 extern double rmaxini;       // initial density distribution: location of maximum
