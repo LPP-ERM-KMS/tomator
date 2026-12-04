@@ -43,6 +43,8 @@ def common_parser(description):
     ap.add_argument("--b-dir", type=int, default=1, choices=(1, -1), help="+1: B0 along +phi, -1: along -phi")
     ap.add_argument("--slab", action="store_true", help="Cartesian slab instead of cylindrical metric terms")
     ap.add_argument("--neutral-temperature", type=float, default=55.0)
+    ap.add_argument("--workers", type=int, default=None,
+                    help="processes for the dielectric tensor (default: $TOMATOR_RF_WORKERS or all cores; 1 = serial)")
     return ap
 
 
@@ -100,6 +102,63 @@ def read_tomator_profiles(workdir, R0, Ra, step):
 
 def coil_current(Bt):
     return Bt / B0_PER_AMP
+
+
+# ----------------------------------------------------------------------------
+# Parallel dielectric tensor
+# ----------------------------------------------------------------------------
+# System.GetEpsR evaluates the tensor radius by radius in Python, which dominates the run
+# time. Every radius is independent, so the radii are split over worker processes and the
+# pieces concatenated: each value is computed by the same code, so the tensor is
+# bit-identical to the serial one. Workers are forked, so they share the System object
+# without pickling it. Number of workers: --workers, else $TOMATOR_RF_WORKERS, else all
+# cores; 1 = serial.
+_EPS_SELF = None
+_EPS_ORIG = None
+
+
+def _eps_chunk(job):
+    chunk, temperature, orientation = job
+    return _EPS_ORIG(_EPS_SELF, chunk, temperature, orientation)
+
+
+def default_workers():
+    env = os.environ.get("TOMATOR_RF_WORKERS")
+    return max(1, int(env)) if env else (os.cpu_count() or 1)
+
+
+def enable_parallel_epsilon(System, workers):
+    """Replace System.GetEpsR by a version that splits the radii over `workers` processes."""
+    global _EPS_ORIG
+    if workers <= 1 or getattr(System.GetEpsR, "_tomator_parallel", False):
+        return
+    import multiprocessing as mp
+    try:
+        ctx = mp.get_context("fork")
+    except ValueError:
+        logger.warning("fork start method not available: dielectric tensor computed serially")
+        return
+    orig = System.GetEpsR
+    _EPS_ORIG = orig
+
+    def GetEpsR(self, rarray, temperature, orientation="horizontal"):
+        global _EPS_SELF
+        rarray = np.asarray(rarray)
+        w = min(workers, max(1, len(rarray) // 200))      # not worth it for tiny grids
+        if w <= 1:
+            return orig(self, rarray, temperature, orientation)
+        _EPS_SELF = self
+        chunks = np.array_split(rarray, 4 * w)            # several chunks per worker: load balance
+        try:
+            with ctx.Pool(w) as pool:
+                parts = pool.map(_eps_chunk, [(c, temperature, orientation) for c in chunks])
+        finally:
+            _EPS_SELF = None
+        return np.concatenate(parts)
+
+    GetEpsR._tomator_parallel = True
+    System.GetEpsR = GetEpsR
+    logger.info(f"dielectric tensor: {workers} worker processes")
 
 
 # ----------------------------------------------------------------------------
