@@ -18,6 +18,8 @@
 #include <string>
 #include <filesystem>
 
+// pyRFplasma couplings: bTOMASIC (2D or 1D IC solver) and bTOMASEC_ARTHUR (1D EC solver).
+
 // One work directory per run, so parallel runs never share files. Chosen on first use:
 //  1. $TOMATOR_RF_WORKDIR if set;
 //  2. otherwise next to the results file: <results>_rf/ (e.g. Res_20261202_101500_rf/),
@@ -40,7 +42,7 @@ static const std::string &tomasicWorkDir() {
             dir = std::filesystem::absolute(rfdir).lexically_normal().string();
         }
         else {
-            std::cout << "\033[1;33m[Warning]: TOMASIC: cannot create " << rfdir.string() << " (" << ec.message()
+            std::cout << "\033[1;33m[Warning]: RF: cannot create " << rfdir.string() << " (" << ec.message()
                       << "), using a temporary folder instead\033[0m" << std::endl;
         }
     }
@@ -50,21 +52,29 @@ static const std::string &tomasicWorkDir() {
         std::vector<char> buf(tmpl.begin(), tmpl.end());
         buf.push_back('\0');
         if (mkdtemp(buf.data()) == nullptr) {
-            std::cerr << "\033[1;31m[ERROR] TOMASIC: cannot create work directory " << tmpl << "\033[0m" << std::endl;
+            std::cerr << "\033[1;31m[ERROR] RF: cannot create work directory " << tmpl << "\033[0m" << std::endl;
             exit(EXIT_FAILURE);
         }
         dir = buf.data();
     }
-    std::cout << "TOMASIC work directory: " << dir << std::endl;
+    std::cout << "RF (pyRFplasma) work directory: " << dir << std::endl;
     return dir;
 }
 
+static std::string rfTag = "RF"; // module name used in messages
+
 static void tomasicFail(const std::string &msg) {
-    std::cerr << "\033[1;31m[ERROR] TOMASIC: " << msg << "\033[0m" << std::endl;
+    std::cerr << "\033[1;31m[ERROR] " << rfTag << ": " << msg << "\033[0m" << std::endl;
     exit(EXIT_FAILURE);
 }
 
-void bTOMASIC_func(const double &freq) {
+// Shared by all pyRFplasma couplings: write the profiles, run the Python script
+// src/External/<scriptName> with --workdir/--R0/--Ra and extraArgs, check and read its
+// PowerDeposition.csv (eP, HP: W per Tomator cell), keep copies if asked (rf_keep_every)
+// and convert to the PRF arrays (eV/cm^3 s).
+static void runPyRFplasma(const std::string &tag, const std::string &scriptName, const std::string &extraArgs,
+                          const double &freq) {
+    rfTag = tag;
     const std::string &workdir = tomasicWorkDir();
     const std::string densFile = workdir + "/DensAndTemp.csv";
     const std::string powerFile = workdir + "/PowerDeposition.csv";
@@ -87,10 +97,10 @@ void bTOMASIC_func(const double &freq) {
 
     const char *src = std::getenv("TOMATORSOURCE");
     if (!src) tomasicFail("environment variable TOMATORSOURCE not set");
-    const std::string script = std::string(src) + "/src/External/2D1DTOMAS.py";
+    const std::string script = std::string(src) + "/src/External/" + scriptName;
     std::ostringstream command;
     command << "python \"" << script << "\" --workdir \"" << workdir << "\" --R0 " << R / 100.0 << " --Ra " << a / 100.0 // geometry in m
-            << " --maxh " << rf_maxh << " --refinements " << rf_refinements;
+            << " " << extraArgs;
     const int status = system(command.str().c_str());
     if (status == -1 || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
         tomasicFail("RF solver failed (status " + std::to_string(status) + "), see " + workdir + "/pyrfplasma.log. Command: " + command.str());
@@ -140,7 +150,7 @@ void bTOMASIC_func(const double &freq) {
         std::error_code ec;
         std::filesystem::copy_file(powerFile, workdir + name, std::filesystem::copy_options::overwrite_existing, ec);
         if (ec) {
-            std::cout << "\033[1;33m[Warning]: TOMASIC: could not keep a copy of " << powerFile << " (" << ec.message() << ")\033[0m"
+            std::cout << "\033[1;33m[Warning]: " << rfTag << ": could not keep a copy of " << powerFile << " (" << ec.message() << ")\033[0m"
                       << std::endl;
         }
     }
@@ -176,4 +186,42 @@ void bTOMASIC_func(const double &freq) {
                           << nr.nH[i] << "," << nr.nH2[i] << "\n";
     }
     csvwritedebugfile.close();
+}
+
+//////////////////////////////////////////
+// IC: 2D (default) or 1D pyRFplasma solver
+//////////////////////////////////////////
+void bTOMASIC_func(const double &freq) {
+    std::ostringstream extra;
+    if (rf_ic_solver == "1D") {
+        // freq in Hz, Bt in T at R0 (sets the coil current), Rant: antenna position in m
+        extra << "--Bt " << Bt << " --Rant " << Rant / 100.0;
+        runPyRFplasma("TOMASIC (1D)", "1DTOMASIC.py", extra.str(), freq);
+    }
+    else if (rf_ic_solver == "2D") {
+        extra << "--maxh " << rf_maxh << " --refinements " << rf_refinements;
+        runPyRFplasma("TOMASIC (2D)", "2D1DTOMAS.py", extra.str(), freq);
+    }
+    else {
+        rfTag = "TOMASIC";
+        tomasicFail("unknown rf_ic_solver \"" + rf_ic_solver + "\" (use \"1D\" or \"2D\")");
+    }
+}
+
+//////////////////////////////////////////
+// EC: 1D pyRFplasma solver (Arthur)
+//////////////////////////////////////////
+void bTOMASEC_ARTHUR_func(const double &freq) {
+    rfTag = "TOMASEC_ARTHUR";
+    if (bTOMASIC) {
+        // both would write the same PRF arrays; the second would silently replace the first
+        tomasicFail("bTOMASIC and bTOMASEC_ARTHUR cannot both be on");
+    }
+    if (ec_polarisation != "X" && ec_polarisation != "O") {
+        tomasicFail("unknown ec_polarisation \"" + ec_polarisation + "\" (use \"X\" or \"O\")");
+    }
+    std::ostringstream extra;
+    // freq in Hz, Bt in T at R0 (sets the coil current)
+    extra << "--Bt " << Bt << " --polarisation " << ec_polarisation << " --maxh " << ec_maxh;
+    runPyRFplasma("TOMASEC_ARTHUR", "1DTOMASEC.py", extra.str(), freq);
 }

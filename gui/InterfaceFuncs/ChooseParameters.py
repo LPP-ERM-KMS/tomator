@@ -116,6 +116,7 @@ class SimulationParamsApp(tk.Toplevel):
                 ("bnefix", tk.BooleanVar(value=True)),
                 ("bTOMAS", tk.BooleanVar(value=False)),
                 ("bTOMASIC", tk.BooleanVar(value=False)),
+                ("bTOMASEC_ARTHUR", tk.BooleanVar(value=False)),
                 ("bproptone", tk.BooleanVar(value=False)),
                 ("blhr", tk.BooleanVar(value=False)),
                 ("bmanuel", tk.BooleanVar(value=False)),
@@ -135,6 +136,8 @@ class SimulationParamsApp(tk.Toplevel):
                 ("echbackground", tk.DoubleVar(value=format(0.0000001, ".5e"))), # UNITS?
                 ("harmonic", tk.DoubleVar(value=format(2.0, ".5e"))), # UNITS?
                 ("muw", tk.DoubleVar(value=format(0.01, ".5e"))), # UNITS?
+                ("ec_polarisation", tk.StringVar(value="X")),  # bTOMASEC_ARTHUR: "X" or "O"
+                ("ec_maxh (m)", tk.DoubleVar(value=format(0.0008, ".5e"))),
             ],
         )
 
@@ -174,6 +177,7 @@ class SimulationParamsApp(tk.Toplevel):
                 ("Rant (cm)", tk.DoubleVar(value=format(200.0, ".5e"))),
                 ("bantlr", tk.BooleanVar(value=False)),
                 ("avlr", tk.DoubleVar(value=format(0.23, ".5e"))), 
+                ("rf_ic_solver", tk.StringVar(value="2D")),  # bTOMASIC: "2D" or "1D"
                 ("rf_maxh (m)", tk.DoubleVar(value=format(0.003, ".5e"))),
                 ("rf_refinements", tk.IntVar(value=2)),
                 ("rf_keep_every", tk.IntVar(value=0)),
