@@ -35,6 +35,8 @@ rf.setup_logging(args.workdir, "1D EC (bTOMASEC_ARTHUR)")
 from pyRFplasma.system import System
 from pyRFplasma.solve import Solve
 
+rf.enable_parallel_epsilon(System, args.workers if args.workers is not None else rf.default_workers())
+
 R0, Ra = args.R0, args.Ra
 MODE_NUMBERS = [int(m) for m in args.modes.split(",")]
 E_BC = {"X": (1, 0), "O": (0, 1)}[args.polarisation]
@@ -55,14 +57,19 @@ maxn = max(1, max(abs(n) for n in MODE_NUMBERS))
 common = dict(gasnd=prof["gasn"], neutral_temperature=args.neutral_temperature)
 
 
-def make_systems(mesh, h_eps):
+def make_systems(mesh, h_eps, which=("tot", "e", "i")):
+    """Total, electron-only and ion-only systems with their tensors; those not in `which` are None."""
     args_ = (I_COIL, FREQ, POWER, prof["ne"], prof["Ti"], prof["Te"], R0, Ra, mesh)
-    tot = System({"e": 1, "H": 1}, *args_, mode_numbers=maxn, **common)
-    ele = System({"e": 1}, *args_, **common)
-    ion = System({"H": 1}, *args_, **common)
-    for s in (tot, ele, ion):
+    out = []
+    for name, conc, extra in (("tot", {"e": 1, "H": 1}, dict(mode_numbers=maxn)),
+                              ("e", {"e": 1}, {}), ("i", {"H": 1}, {})):
+        if name not in which:
+            out.append(None)
+            continue
+        s = System(conc, *args_, **extra, **common)
         s.Epsilon1D(h_eps, temperature="CXD")
-    return tot, ele, ion
+        out.append(s)
+    return tuple(out)
 
 
 def oriented(eps):
@@ -106,7 +113,7 @@ Rmin, Rmax = R0 - Ra, R0 + Ra
 with rf.Timer("Coarse mesh, tensors and layer check"):
     nodes = np.linspace(Rmin, Rmax, int(2 * Ra / args.maxh) + 1)
     mesh = rf.build_mesh(nodes)
-    TOMAS, TOMASe, TOMASi = make_systems(mesh, args.maxh / args.meshscale)
+    TOMAS, TOMASe, TOMASi = make_systems(mesh, args.maxh / args.meshscale, which=("e",))  # layers only
     layers = ec_layers(mesh, nodes, TOMASe.eps)
     rf.log_layers(layers, "EC layers")
 
@@ -121,6 +128,8 @@ if centers:
                 f"h = {np.diff(nodes).min() * 1e3:.4f} .. {np.diff(nodes).max() * 1e3:.4f} mm")
 else:
     logger.info(f"no layers of kind {REFINE_KINDS}: keeping the uniform mesh")
+    with rf.Timer("Tensors on the uniform mesh"):
+        TOMAS, TOMASe, TOMASi = make_systems(mesh, args.maxh / args.meshscale)
 
 # Solve per toroidal mode; sum the POWER of each mode (modes are orthogonal in phi)
 Rq, Wq = rf.gauss_points(nodes, NQ)
