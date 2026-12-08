@@ -242,6 +242,14 @@ def print_table(rows, every):
               + (f" {fmt(r['mismatch']):>10}" if has_target else ""))
 
 
+def display_names(paths):
+    """File names for the tables; the parent folder is added when names repeat (scan/D*/restart.csv)."""
+    base = [os.path.basename(p) for p in paths]
+    if len(set(base)) == len(base):
+        return dict(zip(paths, base))
+    return {p: os.path.join(os.path.basename(os.path.dirname(os.path.abspath(p))), os.path.basename(p)) for p in paths}
+
+
 def summary(path, rows, max_rate, consecutive, term_rows=None, labels=None):
     valid = [r for r in rows[1:] if math.isfinite(r["rate"])]
     best = min(valid, key=lambda r: r["rate"]) if valid else None
@@ -270,8 +278,9 @@ def plot(results, terms, window, path_png):
     ncol = (2 if has_target else 1) + nprof
     fig, ax = plt.subplots(1, ncol, figsize=(5 * ncol, 4))
     combined = " (weighted)" if len(terms) > 1 else ""
+    names = display_names([r[0] for r in results])
     for path, slices, rows in results:
-        name = os.path.basename(path)
+        name = names[path]
         ax[0].semilogy([r["t"] for r in rows[1:]], [r["rate"] for r in rows[1:]], label=name)
         if has_target:
             ax[1].plot([r["t"] for r in rows], [r["mismatch"] for r in rows], label=name)
@@ -353,6 +362,7 @@ def main():
     what = " + ".join(labels) if len(terms) > 1 else quantities[0]
 
     results, summaries = [], []
+    names = display_names(args.results)
     for path in args.results:
         slices = read_results(path, quantities)
         window = args.window or (slices[0][1][0], slices[0][1][-1])
@@ -362,6 +372,7 @@ def main():
         results.append((path, slices, rows))
         s = summary(path, rows, args.max_rate, args.consecutive,
                     term_rows if len(terms) > 1 else None, labels)
+        s["file"] = names[path]
         summaries.append(s)
         if not args.summary_only:
             print(f"\n{path}: {what}, R = {window[0]:g}..{window[1]:g} cm, {len(slices)} slices"
