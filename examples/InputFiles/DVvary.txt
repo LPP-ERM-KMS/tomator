@@ -1,0 +1,11 @@
+mkdir -p scan && python3 -c "
+import json
+base = json.load(open('examples/InputFiles/TOMASIC.json'))
+base['general_ic']['rf_ic_solver'] = '2D'
+for D in (2500, 5000, 10000):
+    for V in (250, 500, 1000):
+        base['diffusion']['Dfix'] = D; base['convection']['Vfix'] = V
+        json.dump(base, open(f'scan/TOMASIC_D{D}_V{V}.json', 'w'), indent=4)
+"
+for f in scan/*.json; do ./src/build/Tomator1D "$f"; done
+python3 tools/transient_check.py $TOMATORRESULTS/TOMASIC_D*_V*/Res_*.csv --window 95 104 --target ~/profiles/11.44Mhz.csv --target-r-col POS --target-r-offset 78 --target-r-scale -0.1 --fit ne:N:1e-6:1 Te:T:1:1 --summary-only --plot scan_check.png
