@@ -207,13 +207,25 @@ def last_time(path):
         return None
 
 
+def cfg_diff(a, b, prefix=""):
+    """Keys whose values differ between two input dicts (GROUP.KEY: old -> new)."""
+    out = []
+    for k in sorted(set(a) | set(b)):
+        va, vb = a.get(k, "<missing>"), b.get(k, "<missing>")
+        if isinstance(va, dict) and isinstance(vb, dict):
+            out += cfg_diff(va, vb, f"{prefix}{k}.")
+        elif va != vb:
+            out.append(f"{prefix}{k}: {va} -> {vb}")
+    return out
+
+
 def adopt_old(outdir, base, args, settings):
     """
     Runs made before scan_info.json existed: take them over when their in.json is exactly what
     this scan would write and their results reach tmainend. (Whether they started from the same
     restart file cannot be checked any more.)
     """
-    adopted = []
+    adopted, skipped = [], []
     for cfg_path in sorted(glob.glob(os.path.join(outdir, "*", "in.json"))):
         folder = os.path.dirname(os.path.abspath(cfg_path))
         if os.path.exists(os.path.join(folder, "scan_info.json")):
@@ -223,12 +235,17 @@ def adopt_old(outdir, base, args, settings):
                 cfg = json.load(f)
             D, V = float(cfg["diffusion"]["Dfix"]), float(cfg["convection"]["Vfix"])
         except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError):
+            skipped.append((os.path.basename(folder), ["in.json unreadable or without Dfix/Vfix"]))
             continue
         restart = os.path.join(folder, "restart.csv")
-        if cfg != make_cfg(base, args, D, V, restart):
+        diff = cfg_diff(cfg, make_cfg(base, args, D, V, restart))
+        if diff:
+            skipped.append((os.path.basename(folder), ["input differs from this command (old -> new):"] + diff))
             continue
         t = last_time(restart)
         if t is None or t < 0.99 * args.tmainend:
+            skipped.append((os.path.basename(folder), [f"results end at t = {t} s, before tmainend = {args.tmainend:g} s "
+                                                       "(run unfinished or failed, see its log.txt)"]))
             continue
         with open(os.path.join(folder, "scan_info.json"), "w") as f:
             json.dump(dict(D=D, V=V, ok=True, settings=settings, adopted=True), f, indent=1)
@@ -236,6 +253,10 @@ def adopt_old(outdir, base, args, settings):
     if adopted:
         print(f"note: {len(adopted)} earlier runs with the same input taken over ({', '.join(adopted)}); "
               "make sure they started from the same restart file", flush=True)
+    for name, why in skipped[:3]:
+        print(f"note: earlier run {name} not taken over: " + "\n      ".join(why[:12]), flush=True)
+    if len(skipped) > 3:
+        print(f"note: {len(skipped) - 3} more earlier runs not taken over (same kind of reason?)", flush=True)
 
 
 def finished(outdir, settings):
@@ -490,6 +511,9 @@ def main():
 
     adopt_old(args.outdir, base, args, settings)
     runs = finished(args.outdir, settings)
+    if not runs and not given:
+        sys.exit(f"nothing to do: no finished runs with these settings in {os.path.abspath(args.outdir)} "
+                 "and no --D/--V or --points given (see the notes above for earlier runs that were skipped)")
     if args.suggest_only:
         evaluate(runs, check_args, objective)
         state = load_state(args.outdir, settings, args.objective)
