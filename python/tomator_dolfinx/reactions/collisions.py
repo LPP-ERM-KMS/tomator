@@ -210,6 +210,7 @@ def compute_collision_sources(
     belas_HeIHeI: bool = True,
     belas_H2H2: bool = True,
     belas_HH: bool = True,
+    ionization_collector=None,  # optional read-only diagnostic, no physics changes
 ) -> Tuple[Dict[str, np.ndarray], Dict[str, np.ndarray], Dict[str, np.ndarray]]:
     """
     Compute all collision source terms for density, energy, and collision frequency.
@@ -382,6 +383,8 @@ def compute_collision_sources(
             dn['H'] -= rate_ion
             dn['Hi'] += rate_ion
             dn['e'] += rate_ion
+            if ionization_collector is not None:
+                ionization_collector['e_H'] = rate_ion.copy()
             
             dE['H'] -= rate_ion * TH
             dE['Hi'] += rate_ion * TH
@@ -539,6 +542,8 @@ def compute_collision_sources(
             dn['H2'] -= rate_H2_ion
             dn['H2i'] += rate_H2_ion
             dn['e'] += rate_H2_ion
+            if ionization_collector is not None:
+                ionization_collector['e_H2'] = rate_H2_ion.copy()
             
             dE['H2'] -= rate_H2_ion * TH2
             dE['H2i'] += rate_H2_ion * TH2
@@ -597,7 +602,9 @@ def compute_collision_sources(
             rate_H2_diss_ion = safe_rate(k_H2_diss_ion, ne, nH2)
             
             dn['H2'] -= rate_H2_diss_ion
-            dn['e'] += rate_H2_diss_ion  # Net +1 electron
+            dn['e'] += rate_H2_diss_ion
+            if ionization_collector is not None:
+                ionization_collector['e_H2_dision'] = rate_H2_diss_ion.copy()  # Net +1 electron
             dn['Hi'] += rate_H2_diss_ion
             dn['H'] += rate_H2_diss_ion
             
@@ -778,6 +785,8 @@ def compute_collision_sources(
             dn['HeI'] -= rate_HeI_ion
             dn['HeII'] += rate_HeI_ion
             dn['e'] += rate_HeI_ion
+            if ionization_collector is not None:
+                ionization_collector['e_HeI'] = rate_HeI_ion.copy()
             
             dE['HeI'] -= rate_HeI_ion * THeI
             dE['HeII'] += rate_HeI_ion * THeI
@@ -793,6 +802,8 @@ def compute_collision_sources(
             dn['HeII'] -= rate_HeII_ion
             dn['HeIII'] += rate_HeII_ion
             dn['e'] += rate_HeII_ion
+            if ionization_collector is not None:
+                ionization_collector['e_HeII'] = rate_HeII_ion.copy()
             
             dE['HeII'] -= rate_HeII_ion * THeII
             dE['HeIII'] += rate_HeII_ion * THeII
@@ -997,6 +1008,8 @@ def compute_collision_sources(
             dn['H'] -= rate_HiH_ion
             dn['Hi'] += rate_HiH_ion  # Net: creates one new H+
             dn['e'] += rate_HiH_ion
+            if ionization_collector is not None:
+                ionization_collector['Hi_H'] = rate_HiH_ion.copy()
             
             dE['H'] -= rate_HiH_ion * TH
             dE['Hi'] += rate_HiH_ion * (TH - 13.6)  # New H+ gets H energy minus 13.6 eV ionization (C++ line 723)
@@ -1036,6 +1049,8 @@ def compute_collision_sources(
                 dn['H2'] -= rate_HiH2_ion
                 dn['H2i'] += rate_HiH2_ion
                 dn['e'] += rate_HiH2_ion
+                if ionization_collector is not None:
+                    ionization_collector['Hi_H2'] = rate_HiH2_ion.copy()
                 
                 dE['Hi'] -= rate_HiH2_ion * 15.4  # Ionization energy from projectile
                 dE['H2'] -= rate_HiH2_ion * TH2
@@ -1094,6 +1109,8 @@ def compute_collision_sources(
                 dn['HeI'] -= rate_HiHeI_ion
                 dn['HeII'] += rate_HiHeI_ion
                 dn['e'] += rate_HiHeI_ion
+                if ionization_collector is not None:
+                    ionization_collector['Hi_HeI'] = rate_HiHeI_ion.copy()
                 
                 dE['HeI'] -= rate_HiHeI_ion * THeI
                 dE['HeII'] += rate_HiHeI_ion * THeI
@@ -1543,7 +1560,7 @@ def compute_collision_sources(
     return dn, dE, nu
 
 
-def compute_sources_from_state(state, params: dict) -> Tuple[Dict[str, np.ndarray], Dict[str, np.ndarray], Dict[str, np.ndarray]]:
+def compute_sources_from_state(state, params: dict, ionization_collector=None) -> Tuple[Dict[str, np.ndarray], Dict[str, np.ndarray], Dict[str, np.ndarray]]:
     """
     Compute collision sources from a PlasmaState object.
     
@@ -1614,5 +1631,6 @@ def compute_sources_from_state(state, params: dict) -> Tuple[Dict[str, np.ndarra
         include_ion=include_ion,
         include_cx=include_cx,
         include_elastic=include_elastic,
-        include_coulomb=include_coulomb
+        include_coulomb=include_coulomb,
+        ionization_collector=ionization_collector
     )

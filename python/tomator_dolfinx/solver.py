@@ -1897,6 +1897,8 @@ class BDF2Solver:
         ENERGY_FACTOR = 1.5
         for species_name in dE_sources:
             dE_sources[species_name] *= ENERGY_FACTOR
+
+
         toc('collisions')
         
         # ================================================================
@@ -1930,6 +1932,11 @@ class BDF2Solver:
         
         # Compute k_n and k_E (same for all charged species)
         k_n, k_E = self._compute_parallel_loss_rates_k()
+
+        # add east_Store the actual parallel/vertical loss rates used in this timestep
+        # add east_for diagnostic output
+        self._last_k_n = k_n.copy()
+        self._last_k_E = k_E.copy()
         
         # Store in Functions for passing to transport solver
         self._k_n_func.x.array[:] = k_n
@@ -2595,11 +2602,14 @@ def run_simulation(
                         dt_data['dt_charged_total'] = solver._dt_charged_total.copy()
                     if hasattr(solver, '_dt_neutral_total') and solver._dt_neutral_total is not None:
                         dt_data['dt_neutral_total'] = solver._dt_neutral_total.copy()
-                
+
                 write_csv_output(solver.state, t, dof_coords, output_dir, 
-                                filename=output_filename, append=True,
-                                transport_data=transport_data, power_data=power_data,
-                                dt_data=dt_data)
+                filename=output_filename, append=True,
+                transport_data=transport_data,
+                power_data=power_data,
+                dt_data=dt_data,
+                reaction_flags={**params, '_THeI': solver.state.species['HeI'].T if 'HeI' in solver.state.species else None}) 
+
             # Get pecabs from coupled power if available (only for relevant modes)
             pecabs_str = ""
             show_pecabs = (params.get('bgray', False) or params.get('bram', False) or 
