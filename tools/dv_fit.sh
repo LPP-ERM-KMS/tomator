@@ -7,9 +7,11 @@
 # Run it again to continue: finished runs in OUTDIR are reused, never repeated.
 #
 # Usage:
-#   tools/dv_fit.sh TEMPLATE [PROFILE]
+#   tools/dv_fit.sh [TEMPLATE] [PROFILE]
 #     TEMPLATE  an earlier Tomator results file with the same nmeshp (only needed the first
-#               time; afterwards the restart file in OUTDIR is reused)
+#               time; afterwards the restart file in OUTDIR is reused). If there is no restart
+#               file yet and no TEMPLATE is given, the script asks whether to build it and for
+#               the template path. Use "" to skip it when giving a PROFILE.
 #     PROFILE   measured POS,T,N profile (default tools/profiles/11.44Mhz.csv)
 #   tools/dv_fit.sh --suggest-only [PROFILE]   only rank the finished runs and print suggestions
 #
@@ -53,19 +55,35 @@ PROFILE="${1:-$TOOLS/profiles/11.44Mhz.csv}"
 NAME="$(basename "$PROFILE" .csv)"
 OUTDIR="${OUTDIR:-$PWD/scan_$NAME}"
 RESTART="$OUTDIR/restart.csv"
-mkdir -p "$OUTDIR"
 
 # 1. restart file from the measured profile (only once)
 if [[ ! -f "$RESTART" ]]; then
-    if [[ -z "$TEMPLATE" ]]; then
-        echo "no $RESTART yet: give a template results file, e.g. $0 /path/to/old_Res.csv" >&2
+    if [[ -n "$SUGGEST_ONLY" ]]; then
+        echo "no $RESTART yet: nothing has been run for this profile" >&2
         exit 1
     fi
-    echo "== building $RESTART from $PROFILE"
+    if [[ -z "$TEMPLATE" ]]; then
+        if [[ ! -t 0 ]]; then                       # not interactive: cannot ask
+            echo "no $RESTART yet: give a template results file, e.g. $0 /path/to/old_Res.csv" >&2
+            exit 1
+        fi
+        echo "There is no restart file yet: $RESTART"
+        read -r -p "Build it now from $PROFILE (tools/make_restart.py)? [Y/n] " answer
+        case "${answer:-y}" in
+            [Yy]*) ;;
+            *) echo "stopped: build it first, or run $0 /path/to/old_Res.csv"; exit 1 ;;
+        esac
+        read -r -e -p "Template: an earlier Tomator results file with the same nmeshp: " TEMPLATE
+        TEMPLATE="${TEMPLATE/#\~/$HOME}"            # allow ~/...
+    fi
+    [[ -f "$TEMPLATE" ]] || { echo "template not found: $TEMPLATE" >&2; exit 1; }
+    mkdir -p "$OUTDIR"
+    echo "== building $RESTART from $PROFILE (template $TEMPLATE)"
     python3 "$TOOLS/make_restart.py" --template "$TEMPLATE" --profile "$PROFILE" \
         --r-col "$R_COL" --r-offset "$R_OFFSET" --r-scale "$R_SCALE" \
         --ne-col "$NE_COL" --ne-scale "$NE_SCALE" --te-col "$TE_COL" \
-        --smooth "$SMOOTH" -o "$RESTART"
+        --smooth "$SMOOTH" -o "$RESTART.tmp"
+    mv "$RESTART.tmp" "$RESTART"                    # only a complete file counts as built
 elif [[ -n "$TEMPLATE" ]]; then
     echo "== reusing $RESTART (delete it, or use another OUTDIR, to rebuild from $TEMPLATE)"
 fi
