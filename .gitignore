@@ -11,3 +11,4 @@
 src/build
 tests/*.txt
 *aux.txt
+*__pycache__*
