@@ -51,6 +51,7 @@ Only the Python standard library is needed; --plot also needs matplotlib.
 import argparse
 import bisect
 import csv
+import json
 import math
 import os
 import sys
@@ -256,8 +257,8 @@ def summary(path, rows, max_rate, consecutive, term_rows=None, labels=None):
     first = rows[1]
     last = rows[-1]
     ts = steady_time(rows, max_rate, consecutive)
-    out = dict(file=os.path.basename(path), t_end=last["t"], rate_first=first["rate"],
-               rate_end=last["rate"], rate_min=best["rate"] if best else float("nan"),
+    out = dict(file=os.path.basename(path), path=os.path.abspath(path), t_end=last["t"], rate_first=first["rate"],
+               rate_end=last["rate"], rate_mean=(sum(r["rate"] for r in valid) / len(valid)) if valid else float("nan"), rate_min=best["rate"] if best else float("nan"),
                t_rate_min=best["t"] if best else float("nan"), t_steady=ts,
                mismatch_start=rows[0]["mismatch"], mismatch_end=last["mismatch"])
     if term_rows:
@@ -331,6 +332,7 @@ def main():
     ap.add_argument("--every", type=int, default=1, help="print every N-th slice in the table")
     ap.add_argument("--summary-only", action="store_true", help="only the summary lines")
     ap.add_argument("--plot", help="write a PNG with rate, mismatch and profiles")
+    ap.add_argument("--json", help="also write the summary lines to this JSON file (used by tools/dv_scan.py)")
     args = ap.parse_args()
 
     # terms: (quantity, target, weight)
@@ -401,6 +403,11 @@ def main():
         if has_target:
             best_end = min(summaries, key=lambda s: s["mismatch_end"] if math.isfinite(s["mismatch_end"]) else float("inf"))
             print(f"  closest to the target at the end: {best_end['file']}")
+    if args.json:
+        clean = [{k: (v if not isinstance(v, float) or math.isfinite(v) else None) for k, v in s.items()}
+                 for s in summaries]
+        with open(args.json, "w") as f:
+            json.dump(clean, f, indent=1)
     if args.plot:
         plot(results, terms, args.window or (results[0][1][0][1][0], results[0][1][0][1][-1]), args.plot)
 
