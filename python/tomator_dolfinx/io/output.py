@@ -12,6 +12,8 @@ from typing import Optional
 import numpy as np
 
 from ..species import PlasmaState
+from ..reactions.add_diagnostics import compute_diagnostics
+from ..reactions.collisions import compute_sources_from_state
 
 
 def write_csv_output(
@@ -23,7 +25,8 @@ def write_csv_output(
     append: bool = True,
     transport_data: Optional[dict] = None,
     power_data: Optional[np.ndarray] = None,
-    dt_data: Optional[dict] = None
+    dt_data: Optional[dict] = None,
+    reaction_flags: Optional[dict] = None
 ) -> str:
     """
     Write current state to CSV file.
@@ -57,7 +60,9 @@ def write_csv_output(
         - 'dt_neutral_diff': per-cell neutral diffusion timestep limit [s]
         - 'dt_charged_total': per-cell optimal dt from actual charged particle changes [s]
         - 'dt_neutral_total': per-cell optimal dt from actual neutral particle changes [s]
-        
+    reaction_flags : dict, optional
+        Solver parameters and reaction flags used for diagnostics.
+
     Returns
     -------
     filepath : str
@@ -90,6 +95,108 @@ def write_csv_output(
             
             header.extend([f'n{name}', f'E{name}', f'T{name}'])
             data_columns.extend([n, E, T])
+
+    # ============================================================
+    # Additional plasma diagnostics
+    # ============================================================
+
+    required_species = [
+        'e', 'H', 'Hi',
+        'H2', 'H2i', 'H3i'
+    ]
+
+    if all(name in state.species for name in required_species):
+        diagnostics = compute_diagnostics(
+            ne=state.species['e'].n.x.array,
+            Te=state.species['e'].T,
+
+            nH=state.species['H'].n.x.array,
+            TH=state.species['H'].T,
+
+            nHi=state.species['Hi'].n.x.array,
+            THi=state.species['Hi'].T,
+
+            nH2=state.species['H2'].n.x.array,
+            TH2=state.species['H2'].T,
+
+            nH2i=state.species['H2i'].n.x.array,
+            TH2i=state.species['H2i'].T,
+
+            nH3i=state.species['H3i'].n.x.array,
+            TH3i=state.species['H3i'].T,
+            reaction_flags=reaction_flags,
+            nHeI=state.species['HeI'].n.x.array if 'HeI' in state.species else None,
+            nHeII=state.species['HeII'].n.x.array if 'HeII' in state.species else None,
+        )
+
+       
+        # Independent audit: recompute ionization rates at the current output state.
+        # This evaluation does not modify the solver RHS or evolution equations.
+        # The solver RHS and all original evolution equations remain unchanged.
+        if reaction_flags is None:
+            raise ValueError('Ionization verification requires solver params as reaction_flags')
+        
+        captured = {}
+
+        _, dE_current, _ = compute_sources_from_state(
+            state,
+            reaction_flags,
+            ionization_collector=captured
+        )
+
+        # Current-time electron collision-energy source
+        EV_TO_J = 1.602176634e-19
+        ENERGY_FACTOR = 1.5
+
+        if 'e' in dE_current:
+            diagnostics['SEcoll_e'] = (
+                ENERGY_FACTOR
+                * dE_current['e']
+                * EV_TO_J
+            )
+        channel_map = {
+            'e_H': 'Sion_H',
+            'e_H2': 'Sion_H2',
+            'e_H2_dision': 'Sion_H2_dis',
+            'Hi_H': 'Sion_HiH',
+            'Hi_H2': 'Sion_HiH2',
+            'Hi_HeI': 'Sion_HiHeI',
+            'e_HeI': 'Sion_HeI',
+            'e_HeII': 'Sion_HeII',
+        }
+        total = np.zeros_like(diagnostics['Sion_all'], dtype=float)
+        electron_neutral = np.zeros_like(total)
+        for source_key, diagnostic_key in channel_map.items():
+            solver_rate = np.asarray(captured.get(source_key, np.zeros_like(total)))
+            if solver_rate.shape != total.shape:
+                raise ValueError(f'Unexpected shape for {source_key}: {solver_rate.shape}')
+            total += solver_rate
+            if source_key in ('e_H', 'e_H2', 'e_H2_dision'):
+                electron_neutral += solver_rate
+            diagnostics['Audit_solver_' + source_key] = solver_rate
+            diag_rate = np.asarray(diagnostics[diagnostic_key])
+            diagnostics['Audit_diff_' + source_key] = solver_rate - diag_rate
+        diagnostics['Audit_solver_Sion_all'] = total
+        diagnostics['Audit_solver_Sion_en'] = electron_neutral
+        diagnostics['Audit_diff_Sion_all'] = total - diagnostics['Sion_all']
+        diagnostics['Audit_diff_Sion_en'] = electron_neutral - diagnostics['Sion_e_total']
+        # Do not silently claim agreement. A nonzero difference is preserved in CSV.
+        max_rel = np.max(np.abs(total - diagnostics['Sion_all']) /
+                         np.maximum(np.abs(total), 1e-100))
+        if max_rel > 1e-6:
+            print(f'WARNING: solver/diagnostic ionization mismatch at t={t:.6g}s: '
+                  f'max relative difference = {max_rel:.3e}')
+
+        for key, value in diagnostics.items():
+            header.append(key)
+            data_columns.append(value)
+
+    
+ 
+
+       
+
+
     
     # Add transport data (D, V) if provided
     if transport_data is not None:
@@ -111,7 +218,7 @@ def write_csv_output(
     if power_data is not None:
         header.append('PRFe')
         data_columns.append(power_data)
-    
+
     # Add timestep limit profiles if provided
     if dt_data is not None:
         if 'dt_collision' in dt_data:
@@ -204,7 +311,8 @@ def write_snapshot(
     state: PlasmaState,
     t: float,
     radial_positions: np.ndarray,
-    output_dir: str
+    output_dir: str,
+     reaction_flags: Optional[dict] = None
 ) -> str:
     """
     Write a complete snapshot of the simulation state.
@@ -221,7 +329,8 @@ def write_snapshot(
         Radial positions [m].
     output_dir : str
         Output directory path.
-        
+    reaction_flags : dict, optional
+        Solver parameters for diagnostics.    
     Returns
     -------
     filepath : str
@@ -229,9 +338,15 @@ def write_snapshot(
     """
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     filename = f"snapshot_t{t:.6e}_{timestamp}.csv"
-    
-    return write_csv_output(state, t, radial_positions, output_dir, filename)
-
+     
+    return write_csv_output(
+        state,
+        t,
+        radial_positions,
+        output_dir,
+        filename=filename,
+        reaction_flags=reaction_flags
+    )
 
 class OutputManager:
     """
@@ -251,7 +366,8 @@ class OutputManager:
         self,
         output_dir: str,
         save_interval: float = 1e-4,
-        radial_positions: np.ndarray = None
+        radial_positions: np.ndarray = None,
+        reaction_flags: Optional[dict] = None
     ):
         """
         Initialize output manager.
@@ -268,6 +384,7 @@ class OutputManager:
         self.output_dir = output_dir
         self.save_interval = save_interval
         self.radial_positions = radial_positions
+        self.reaction_flags = reaction_flags
         self.last_save_time = -save_interval  # Ensure first step is saved
         
         # Create output directory
@@ -297,8 +414,15 @@ class OutputManager:
         
         # Save full profile
         if self.radial_positions is not None:
-            write_csv_output(state, t, self.radial_positions, self.output_dir)
-        
+            write_csv_output(
+                state,
+                t,
+                self.radial_positions,
+                self.output_dir,
+                reaction_flags=self.reaction_flags
+            )
+                 
+
         # Save time series
         write_time_series(
             state, t, self.time_series_file,
@@ -320,5 +444,11 @@ class OutputManager:
             Final time [s].
         """
         if self.radial_positions is not None:
-            filepath = write_snapshot(state, t, self.radial_positions, self.output_dir)
+            filepath = write_snapshot(
+                state,
+                t,
+                self.radial_positions,
+                self.output_dir,
+                reaction_flags=self.reaction_flags
+            )
             print(f"Final snapshot saved: {filepath}")
