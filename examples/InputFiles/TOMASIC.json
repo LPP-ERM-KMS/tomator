@@ -92,7 +92,7 @@
     "pppl":{},
     "diffusion": {
         "bDfix": true,
-        "Dfix": 5000,
+        "Dfix": 1.58e4,
         "bDbohm": false,
         "bDscaling": false,
         "Dfact": 0.2,
@@ -100,7 +100,7 @@
     },
     "convection": {
         "bVfix": true,
-        "Vfix": 500,
+        "Vfix": 1.33,
         "bVscaling": false,
         "veq": 8,
         "Vfact": 4.0
