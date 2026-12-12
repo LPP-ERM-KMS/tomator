@@ -10,6 +10,12 @@ For every quantity (default ne and Te) one column with
 The window (e.g. in front of the antenna) is shaded, the antenna (--rant) is a vertical line.
 The same numbers are printed as a table.
 
+--scale-fit [Q ...] compares the shape only: the simulated profile is multiplied by the one
+factor c that minimises the RMS relative error inside the window (or the shown range),
+  c = sum(s_i/m_i) / sum((s_i/m_i)^2)      (s simulated, m measured, at the measured points)
+for all quantities, or only for the ones named (e.g. --scale-fit ne). The factor is shown in
+the legend and the table: c > 1 means Tomator is too low by that factor.
+
 Examples:
   python tools/compare_profile.py Res_20261212_001828.csv --profile tools/profiles/11.44Mhz.csv \\
       --r-col POS --r-offset 78 --r-scale -0.1 --window 95 100 --rant 100 -o compare.png
@@ -49,6 +55,15 @@ def errors(R, q, MR, MV, rng):
     return out
 
 
+def fit_factor(R, q, MR, MV, region):
+    """Factor c minimising sum(((c s - m) / m)^2) over the measured points in region."""
+    ratios = [interp(r, R, q) / m for r, m in zip(MR, MV)
+              if region[0] <= r <= region[1] and R[0] <= r <= R[-1] and m != 0 and math.isfinite(m)]
+    ratios = [x for x in ratios if math.isfinite(x)]
+    den = sum(x * x for x in ratios)
+    return sum(ratios) / den if den > 0 else 1.0
+
+
 def stats(err, window):
     vals = [e for r, e in err if window is None or window[0] <= r <= window[1]]
     vals = [v for v in vals if math.isfinite(v)]
@@ -74,6 +89,9 @@ def main():
                     help="R range shown (cm; default: the measured range)")
     ap.add_argument("--rant", type=float, help="antenna position (cm), drawn as a vertical line")
     ap.add_argument("--log", action="store_true", help="logarithmic axis for the densities")
+    ap.add_argument("--scale-fit", nargs="*", metavar="Q",
+                    help="compare shapes: scale the simulated profile by the best-fit factor (all quantities, "
+                         "or only those named)")
     ap.add_argument("-o", "--output", default="compare.png", help="figure to write (default compare.png)")
     args = ap.parse_args()
 
@@ -95,15 +113,29 @@ def main():
         slices = read_results(path, quantities)
         runs.append((names[path], pick(slices, args.time), slices[0]))
 
+    # best-fit factors per run and quantity (1 without --scale-fit)
+    scaled = set() if args.scale_fit is None else set(args.scale_fit or quantities)
+    unknown = scaled - set(quantities)
+    if unknown:
+        sys.exit(f"--scale-fit {' '.join(sorted(unknown))}: not among the compared quantities {quantities}")
+    region = window or rng
+    for k, (name, (t, R, qd), first) in enumerate(runs):
+        fac = {term["q"]: (fit_factor(R, qd[term["q"]], term["MR"], term["MV"], region) if term["q"] in scaled else 1.0)
+               for term in terms}
+        qs = {q: [fac[q] * v for v in qd[q]] for q in quantities}
+        runs[k] = (name, (t, R, qs), first, fac)
+
     # ---- table
     where = f"R = {window[0]:g}..{window[1]:g} cm" if window else f"R = {rng[0]:g}..{rng[1]:g} cm"
-    print(f"relative error (simulated - measured) / measured, {where}")
-    print(f"  {'file':<36} {'t [s]':>10}" + "".join(f" {'RMS ' + q:>10} {'mean ' + q:>10}" for q in quantities))
-    for name, (t, R, qd), _ in runs:
+    print(f"relative error (simulated - measured) / measured, {where}"
+          + (f"; scaled to fit: {', '.join(q for q in quantities if q in scaled)}" if scaled else ""))
+    print(f"  {'file':<36} {'t [s]':>10}" + "".join(f" {'RMS ' + q:>10} {'mean ' + q:>10}"
+                                                  + (f" {'factor ' + q:>10}" if q in scaled else "") for q in quantities))
+    for name, (t, R, qd), _, fac in runs:
         line = f"  {name[:36]:<36} {t:10.4g}"
         for term in terms:
             rms_e, mean_e = stats(errors(R, qd[term["q"]], term["MR"], term["MV"], rng), window)
-            line += f" {rms_e:9.1f}% {mean_e:9.1f}%"
+            line += f" {rms_e:9.1f}% {mean_e:9.1f}%" + (f" {fac[term['q']]:10.3g}" if term["q"] in scaled else "")
         print(line)
 
     # ---- figure
@@ -125,15 +157,15 @@ def main():
         sel = [(r, v) for r, v in zip(term["MR"], term["MV"]) if rng[0] <= r <= rng[1]]
         top.plot([r for r, _ in sel], [v for _, v in sel], "o-", color="k", ms=3.5, lw=0.8,
                  label="measured", zorder=5)
-        for k, (name, (t, R, qd), (t0, R0, qd0)) in enumerate(runs):
+        for k, (name, (t, R, qd), (t0, R0, qd0), fac) in enumerate(runs):
             c = colors[k % len(colors)]
             idx = [i for i, r in enumerate(R) if rng[0] <= r <= rng[1]]
             tag = name if len(runs) > 1 else "Tomator"
-            top.plot([R[i] for i in idx], [qd[q][i] for i in idx], "-", color=c, lw=2, label=f"{tag}, t = {t:.3g} s")
+            top.plot([R[i] for i in idx], [qd[q][i] for i in idx], "-", color=c, lw=2, label=f"{tag}, t = {t:.3g} s" + (f" (x {fac[q]:.3g})" if q in scaled else ""))
             if args.start:
                 idx0 = [i for i, r in enumerate(R0) if rng[0] <= r <= rng[1]]
                 top.plot([R0[i] for i in idx0], [qd0[q][i] for i in idx0], "--", color=c, lw=1,
-                         label=f"{tag}, t = {t0:.3g} s (start)")
+                         label=f"{tag}, t = {t0:.3g} s (start, not scaled)")
             err = errors(R, qd[q], term["MR"], term["MV"], rng)
             rms_e, mean_e = stats(err, window)
             bot.plot([r for r, _ in err], [e for _, e in err], "o-", color=c, ms=3, lw=1.2,
@@ -151,7 +183,7 @@ def main():
         if args.log and q.startswith("n"):
             top.set_yscale("log")
         top.set_ylabel(f"{sym} ({unit})" if unit else sym)
-        top.set_title(f"{sym}: Tomator vs measurement")
+        top.set_title(f"{sym}: Tomator vs measurement" + (" (shape: Tomator scaled to fit)" if q in scaled else ""))
         top.legend(fontsize=8)
         bot.set_ylabel("error (%)")
         bot.set_xlabel("R (cm)")
