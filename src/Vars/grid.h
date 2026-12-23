@@ -7,6 +7,5 @@ void allocateGrid(int n);
 
 void allocateGlobalVariables(int n);
 void allocatePositions(int n);
-void allocateSolverVariables(int n);
 
 #endif // GRID_H

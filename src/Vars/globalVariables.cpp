@@ -1,8 +1,8 @@
 #include "globalVariables.h"
 
-DENS nr, nr_m1, nr_p1;
+DENS nr;
 TEMP Tr;
-ENER Er, Er_m1, Er_p1;
+ENER Er;
 dDENS dnr;
 dENER dEr;
 dDENS dnr_cn;
@@ -42,16 +42,12 @@ double tRF = t0;
 double dtcalc = 0.0;
 
 double dt = 0;
-double dt2 = 0;
-double dt3 = 0;
 double dtnew = dtinit;
 double drval = 0.0;
 double drval2 = 0.0;
 double drval3 = 0.0;
 double drval4 = 0.0;
 double drmax = 0;
-double drmax2 = 0;
-double drmax3 = 0;
 double drmax4 = 0;
 
 int cnt_save = 0;
@@ -83,10 +79,6 @@ double nui = 0.0;
 
 double coef1 = 0, coef2 = 0, coef3 = 0;
 
-Eigen::BiCGSTAB<Eigen::SparseMatrix<double>, Eigen::IncompleteLUT<double>> solver;
-Eigen::BiCGSTAB<Eigen::SparseMatrix<double>, Eigen::IncompleteLUT<double>> solver2;
-Eigen::BiCGSTAB<Eigen::SparseMatrix<double>, Eigen::IncompleteLUT<double>> solver3;
-Eigen::BiCGSTAB<Eigen::SparseMatrix<double>, Eigen::IncompleteLUT<double>> solver4;
 
 int mytid = 0;
 
@@ -134,6 +126,8 @@ double Rfdif = 0;
 double Rfdifmax = 0;
 double dtRFtemp = 0.0;
 double dtRFnunc = 0.0;
+
+std::vector<double> DH, DH2;
 
 DENS nr1 = nr;
 DENS nr1bis;
@@ -184,12 +178,8 @@ void allocateGlobalVariables(int n) {
     PRFHeII_array.assign(n, 0.0);
     PRFHeIII_array.assign(n, 0.0);
     nr.resize(n);
-    nr_m1.resize(n);
-    nr_p1.resize(n);
     Tr.resize(n);
     Er.resize(n);
-    Er_m1.resize(n);
-    Er_p1.resize(n);
     dnr.resize(n);
     dEr.resize(n);
     dnr_cn.resize(n);
@@ -201,6 +191,8 @@ void allocateGlobalVariables(int n) {
     E_save.resize(n);
     nRF_save.resize(n);
     ERF_save.resize(n);
+    DH.assign(n, 0.0);
+    DH2.assign(n, 0.0);
     nr1.resize(n);
     nr1bis.resize(n);
     Er1.resize(n);

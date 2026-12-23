@@ -9,9 +9,9 @@
 
 const double ENERGY_FACTOR = 3.0 / 2.0;
 
-extern DENS nr, nr_m1, nr_p1;
+extern DENS nr;
 extern TEMP Tr;
-extern ENER Er, Er_m1, Er_p1;
+extern ENER Er;
 extern dDENS dnr;
 extern dENER dEr;
 extern dDENS dnr_cn;
@@ -51,16 +51,12 @@ extern double tRF;
 extern double dtcalc;
 
 extern double dt;
-extern double dt2;
-extern double dt3;
 extern double dtnew;
 extern double drval;
 extern double drval2;
 extern double drval3;
 extern double drval4;
 extern double drmax;
-extern double drmax2;
-extern double drmax3;
 extern double drmax4;
 
 extern int cnt_save;
@@ -92,10 +88,6 @@ extern double nui;
 
 extern double coef1, coef2, coef3;
 
-extern Eigen::BiCGSTAB<Eigen::SparseMatrix<double>, Eigen::IncompleteLUT<double>> solver;
-extern Eigen::BiCGSTAB<Eigen::SparseMatrix<double>, Eigen::IncompleteLUT<double>> solver2;
-extern Eigen::BiCGSTAB<Eigen::SparseMatrix<double>, Eigen::IncompleteLUT<double>> solver3;
-extern Eigen::BiCGSTAB<Eigen::SparseMatrix<double>, Eigen::IncompleteLUT<double>> solver4;
 
 extern int mytid;
 
@@ -143,6 +135,8 @@ extern double Rfdif;
 extern double Rfdifmax;
 extern double dtRFtemp;
 extern double dtRFnunc;
+
+extern std::vector<double> DH, DH2; // diffusion coefficient of H and H2
 
 extern DENS nr1;
 extern DENS nr1bis;

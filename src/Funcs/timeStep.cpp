@@ -1,4 +1,73 @@
 #include "timeStep.h"
+#include "implicitCollisions.h"
+#include "../Vars/species.h"
+
+namespace {
+// max |d/v|; denominators are floored at 1e-20 and NaN/Inf are ignored
+double maxRate(const Vec &d, const Vec &v) {
+    double m = 0.0;
+    const double *__restrict pd = d.data(), *__restrict pv = v.data();
+    #pragma omp simd reduction(max:m)
+    for (int im = 0; im < NMESHP; ++im) {
+        double den = std::fabs(pv[im]);
+        den = (den <= 1.7e308) ? den : 1e-20;
+        den = (den > 1e-20) ? den : 1e-20;
+        double val = std::fabs(pd[im] / den);
+        val = (val <= 1.7e308) ? val : 0.0;
+        m = (val > m) ? val : m;
+    }
+    return m;
+}
+// Slope criterion: max |d(slope)/dt * dr / v| * 2/pi. The slopes kept by the code are the finite
+// differences rebuilt below (centralSlope/edgeSlope), so their rate of change is the same finite
+// difference applied to d. (The solved Hermite slopes are discarded every step; at the edge they jump
+// back to the boundary condition each time, which is not a change in time and pinned dt at dtmin.)
+double maxSlopeRate(const Vec &d, const Vec &v) {
+    double m = 0.0;
+    const int e = NMESHP - 1;
+    auto add = [&](double slope, double dr, double den) {
+        den = std::isfinite(den) ? std::max(std::fabs(den), 1e-20) : 1e-20;
+        const double val = std::fabs(slope * dr / den) * (2.0 / pi);
+        if (std::isfinite(val) && val > m) m = val;
+    };
+    add((d[1] - d[0]) / (aR[1] - aR[0]), aR[1] - aR[0], v[0]);
+    for (int im = 1; im < e; ++im)
+        add((d[im + 1] - d[im - 1]) / (aR[im + 1] - aR[im - 1]), aR[im + 1] - aR[im], v[im]);
+    add((d[e] - d[e - 1]) / (aR[e] - aR[e - 1]), aR[e] - aR[e - 1], v[e]);
+    return m;
+}
+void rebuildSlope(Vec &xv, const Vec &v) {
+    const int e = NMESHP - 1;
+    xv[0] = (v[1] - v[0]) / (aR[1] - aR[0]);
+    for (int im = 1; im < e; ++im) xv[im] = (v[im + 1] - v[im - 1]) / (aR[im + 1] - aR[im - 1]);
+    xv[e] = (v[e] - v[e - 1]) / (aR[e] - aR[e - 1]);
+}
+void add(Vec &v, const Vec &rate, double dtstep) {
+    for (int im = 0; im < NMESHP; ++im) v[im] += rate[im] * dtstep;
+}
+// A density cannot drop below nevac; it keeps its temperature (that before the step if n <= 0)
+void floorDensity(const Species &s) {
+    for (int im = 0; im < NMESHP; ++im) {
+        double &n = (*s.n)[im];
+        if (n < nevac) {
+            if (s.E) (*s.E)[im] = nevac * (n > 0.0 ? (*s.E)[im] / n : ENERGY_FACTOR * (*s.T)[im]);
+            n = nevac;
+        }
+    }
+}
+void limitTemperature(const Species &s) {
+    for (int im = 0; im < NMESHP; ++im) {
+        double &E = (*s.E)[im];
+        const double E1eV = ENERGY_FACTOR * (*s.n)[im]; // energy at 1 eV
+        const double T = E / E1eV;
+        if (T < s.Tmin || T > s.Tmax) {
+            (*s.xE)[im] *= E1eV * Ta0 / E;
+            E = E1eV * (T < s.Tmin ? s.Tmin : s.Tmax);
+        }
+    }
+}
+} // namespace
+
 
 void timeStep() {
     double daccur = accur * 1.1;
@@ -10,13 +79,10 @@ void timeStep() {
 
     double w = 0.0;
 
-    int counter = 0;
-
     //double tfact = (1.0 - 0.99 * exp(-tmain / 1e-4));
     double tfact = 1.0;
 
     while (success == 0) {
-        counter++;
         drmaxold = drmax;
         drmax4old = drmax4;
         // cout << " dtnew " << dtnew << endl ;
@@ -34,176 +100,19 @@ void timeStep() {
             coef3 = 1.0 / 3.0;
         }
 
-        // #include "../Phys/solve_Ab=x_v3.03.h" // solve a first time with the previous time step
         solverAb_x();
+        if (bcoll && btranspions && btranspneut) implicitCollisions(); // species without transport are frozen
 
+        // Fastest relative change of any density or energy, and of any slope
         drmax = 0.0; // global: drmaxold (top of loop) must see this value next iteration
-        #pragma omp parallel for reduction(max:drmax) //thread safe calculation
-        for (int im = 0; im < NMESHP; ++im) {
-            // Thread-local maximum for this mesh point
-            double local_max = 0.0;
-            auto update_max = [&](double num, double den) {
-                // Protect against NaN or tiny/negative denominators
-                double safe_den =
-                    std::isfinite(den) ? std::max(std::fabs(den), 1e-20) : 1e-20;
-                double val = std::fabs(num / safe_den);
-                // Ignore NaN and Inf
-                if (std::isfinite(val)) {
-                    local_max = std::max(local_max, val);
-                }
-            };
-            // --- Number densities ---
-            update_max(dnr_cn.dne[im],    nr.ne[im]);
-            update_max(dnr_cn.dnH[im],    nr.nH[im]);
-            update_max(dnr_cn.dnH2[im],   nr.nH2[im]);
-            update_max(dnr_cn.dnHi[im],   nr.nHi[im]);
-            update_max(dnr_cn.dnH2i[im],  nr.nH2i[im]);
-            update_max(dnr_cn.dnH3i[im],  nr.nH3i[im]);
-            update_max(dnr_cn.dnHeI[im],  nr.nHeI[im]);
-            update_max(dnr_cn.dnHeII[im], nr.nHeII[im]);
-            update_max(dnr_cn.dnHeIII[im], nr.nHeIII[im]);
-            // --- Impurities ---
-            if (bimpur) {
-                update_max(dnr_cn.dnCI[im],   nr.nCI[im]);
-                update_max(dnr_cn.dnCII[im],  nr.nCII[im]);
-                update_max(dnr_cn.dnCIII[im], nr.nCIII[im]);
-                update_max(dnr_cn.dnCIV[im],  nr.nCIV[im]);
-                update_max(dnr_cn.dnCV[im],   nr.nCV[im]);
-            }
-            // --- Energies ---
-            update_max(dEr_cn.dEe[im],      Er.Ee[im]);
-            update_max(dEr_cn.dEH[im],      Er.EH[im]);
-            update_max(dEr_cn.dEH2[im],     Er.EH2[im]);
-            update_max(dEr_cn.dEHi[im],     Er.EHi[im]);
-            update_max(dEr_cn.dEH2i[im],    Er.EH2i[im]);
-            update_max(dEr_cn.dEH3i[im],    Er.EH3i[im]);
-            update_max(dEr_cn.dEHeI[im],    Er.EHeI[im]);
-            update_max(dEr_cn.dEHeII[im],   Er.EHeII[im]);
-            update_max(dEr_cn.dEHeIII[im],  Er.EHeIII[im]);
-            // Contribute this iteration's maximum to the OpenMP reduction variable
-            drmax = std::max(drmax, local_max);
-        }
-
-        double drmax2 = 0.0;
-        #pragma omp parallel for reduction(max:drmax2)
-        for (int im = 1; im < NMESHP - 1; ++im) {
-            // The change of the difference between two neighbouring states
-            // cannot be larger than accur.
-            // Grid spacing
-            double dr = aR[im + 1] - aR[im];
-            // Local maximum for this mesh point
-            double local_max = 0.0;
-            auto update_max = [&](double num, double den) {
-                // Ensure denominator is finite and nonzero
-                double safe_den =
-                    std::isfinite(den) ? std::max(std::fabs(den), 1e-20) : 1e-20;
-
-                // Compute candidate value
-                double val = std::fabs(num * dr / safe_den);
-
-                // Ignore NaN/Inf
-                if (std::isfinite(val)) {
-                    local_max = std::max(local_max, val);
-                }
-            };
-
-            // --- Number density gradients ---
-            update_max(dnr_cn.dxne[im],     nr.ne[im]);
-            update_max(dnr_cn.dxnH[im],     nr.nH[im]);
-            update_max(dnr_cn.dxnH2[im],    nr.nH2[im]);
-            update_max(dnr_cn.dxnHi[im],    nr.nHi[im]);
-            update_max(dnr_cn.dxnH2i[im],   nr.nH2i[im]);
-            update_max(dnr_cn.dxnH3i[im],   nr.nH3i[im]);
-            update_max(dnr_cn.dxnHeI[im],   nr.nHeI[im]);
-            update_max(dnr_cn.dxnHeII[im],  nr.nHeII[im]);
-            update_max(dnr_cn.dxnHeIII[im], nr.nHeIII[im]);
-
-            // --- Impurities ---
-            if (bimpur) {
-                update_max(dnr_cn.dxnCI[im],   nr.nCI[im]);
-                update_max(dnr_cn.dxnCII[im],  nr.nCII[im]);
-                update_max(dnr_cn.dxnCIII[im], nr.nCIII[im]);
-                update_max(dnr_cn.dxnCIV[im],  nr.nCIV[im]);
-                update_max(dnr_cn.dxnCV[im],   nr.nCV[im]);
-            }
-
-            // --- Energy gradients ---
-            update_max(dEr_cn.dxEe[im],      Er.Ee[im]);
-            update_max(dEr_cn.dxEH[im],      Er.EH[im]);
-            update_max(dEr_cn.dxEH2[im],     Er.EH2[im]);
-            update_max(dEr_cn.dxEHi[im],     Er.EHi[im]);
-            update_max(dEr_cn.dxEH2i[im],    Er.EH2i[im]);
-            update_max(dEr_cn.dxEH3i[im],    Er.EH3i[im]);
-            update_max(dEr_cn.dxEHeI[im],    Er.EHeI[im]);
-            update_max(dEr_cn.dxEHeII[im],   Er.EHeII[im]);
-            update_max(dEr_cn.dxEHeIII[im],  Er.EHeIII[im]);
-
-            // Contribute this mesh point's maximum to the OpenMP reduction
-            drmax2 = std::max(drmax2, local_max);
-        }
         drmax4 = 0.0;
-        #pragma omp parallel for reduction(max:drmax4)
-        for (int im = 0; im < NMESHP; ++im) {
-            // Thread-local maximum for this mesh point
-            double local_max = 0.0;
-
-            // Radial cell width
-            const double dr =
-                (im < NMESHP - 1)
-                    ? (aR[im + 1] - aR[im])
-                    : (aR[NMESHP - 1] - aR[NMESHP - 2]);
-
-            // Safe update for asin-based timestep criterion
-            auto update_max = [&](double numerator, double denominator) {
-                // Same safe denominator as drmax/drmax2: a negative density must not become 1e-20
-                denominator = std::isfinite(denominator) ? std::max(std::fabs(denominator), 1e-20) : 1e-20;
-
-                double arg = numerator * dr * dtnew / denominator;
-
-                // Ignore NaN/Inf before clamping
-                if (!std::isfinite(arg)) return;
-
-                double value = std::abs(arg) * (2.0 / pi) / dtnew; //used to be asin(arg) but asin(arg) approx arg which safes a lot of computation time
-
-                // Ignore NaN/Inf
-                if (std::isfinite(value)) {
-                    local_max = std::max(local_max, value);
-                }
-            };
-
-            // --- Particle densities ---
-            update_max(dnr_cn.dxne[im],   nr.ne[im]);
-            update_max(dnr_cn.dxnH[im],   nr.nH[im]);
-            update_max(dnr_cn.dxnH2[im],  nr.nH2[im]);
-            update_max(dnr_cn.dxnHi[im],  nr.nHi[im]);
-            update_max(dnr_cn.dxnH2i[im], nr.nH2i[im]);
-            update_max(dnr_cn.dxnH3i[im], nr.nH3i[im]);
-            update_max(dnr_cn.dxnHeI[im], nr.nHeI[im]);
-            update_max(dnr_cn.dxnHeII[im], nr.nHeII[im]);
-            update_max(dnr_cn.dxnHeIII[im], nr.nHeIII[im]);
-
-            // --- Impurities ---
-            if (bimpur) {
-                update_max(dnr_cn.dxnCI[im],   nr.nCI[im]);
-                update_max(dnr_cn.dxnCII[im],  nr.nCII[im]);
-                update_max(dnr_cn.dxnCIII[im], nr.nCIII[im]);
-                update_max(dnr_cn.dxnCIV[im],  nr.nCIV[im]);
-                update_max(dnr_cn.dxnCV[im],   nr.nCV[im]);
+        for (const Species &s : species()) {
+            drmax = std::max(drmax, maxRate(*s.dn, *s.n));
+            drmax4 = std::max(drmax4, maxSlopeRate(*s.dn, *s.n));
+            if (s.E) {
+                drmax = std::max(drmax, maxRate(*s.dE, *s.E));
+                drmax4 = std::max(drmax4, maxSlopeRate(*s.dE, *s.E));
             }
-
-            // --- Energies ---
-            update_max(dEr_cn.dxEe[im],      Er.Ee[im]);
-            update_max(dEr_cn.dxEH[im],      Er.EH[im]);
-            update_max(dEr_cn.dxEH2[im],     Er.EH2[im]);
-            update_max(dEr_cn.dxEHi[im],     Er.EHi[im]);
-            update_max(dEr_cn.dxEH2i[im],    Er.EH2i[im]);
-            update_max(dEr_cn.dxEH3i[im],    Er.EH3i[im]);
-            update_max(dEr_cn.dxEHeI[im],    Er.EHeI[im]);
-            update_max(dEr_cn.dxEHeII[im],   Er.EHeII[im]);
-            update_max(dEr_cn.dxEHeIII[im],  Er.EHeIII[im]);
-
-            // Contribute this thread's maximum to the OpenMP reduction
-            drmax4 = std::max(drmax4, local_max);
         }
         drmax4 = drmax4 / 2.0;
         if (dtnew > dtmin * tfact) {
@@ -250,43 +159,22 @@ void timeStep() {
         }
 
         if (success == 1) {
-            nr_m1 = nr;
-            Er_m1 = Er;
-
-            // Species that are advanced together with their energy (electrons are index 0)
-            struct Species {
-                double *n, *E, *xn, *xE;
-                const double *dn, *dE, *dxn, *dxE;
-            };
-            const Species sp[] = {
-                {nr.ne.data(), Er.Ee.data(), nr.xne.data(), Er.xEe.data(), dnr_cn.dne.data(), dEr_cn.dEe.data(), dnr_cn.dxne.data(), dEr_cn.dxEe.data()},
-                {nr.nH.data(), Er.EH.data(), nr.xnH.data(), Er.xEH.data(), dnr_cn.dnH.data(), dEr_cn.dEH.data(), dnr_cn.dxnH.data(), dEr_cn.dxEH.data()},
-                {nr.nH2.data(), Er.EH2.data(), nr.xnH2.data(), Er.xEH2.data(), dnr_cn.dnH2.data(), dEr_cn.dEH2.data(), dnr_cn.dxnH2.data(), dEr_cn.dxEH2.data()},
-                {nr.nHi.data(), Er.EHi.data(), nr.xnHi.data(), Er.xEHi.data(), dnr_cn.dnHi.data(), dEr_cn.dEHi.data(), dnr_cn.dxnHi.data(), dEr_cn.dxEHi.data()},
-                {nr.nH2i.data(), Er.EH2i.data(), nr.xnH2i.data(), Er.xEH2i.data(), dnr_cn.dnH2i.data(), dEr_cn.dEH2i.data(), dnr_cn.dxnH2i.data(), dEr_cn.dxEH2i.data()},
-                {nr.nH3i.data(), Er.EH3i.data(), nr.xnH3i.data(), Er.xEH3i.data(), dnr_cn.dnH3i.data(), dEr_cn.dEH3i.data(), dnr_cn.dxnH3i.data(), dEr_cn.dxEH3i.data()},
-                {nr.nHeI.data(), Er.EHeI.data(), nr.xnHeI.data(), Er.xEHeI.data(), dnr_cn.dnHeI.data(), dEr_cn.dEHeI.data(), dnr_cn.dxnHeI.data(), dEr_cn.dxEHeI.data()},
-                {nr.nHeII.data(), Er.EHeII.data(), nr.xnHeII.data(), Er.xEHeII.data(), dnr_cn.dnHeII.data(), dEr_cn.dEHeII.data(), dnr_cn.dxnHeII.data(), dEr_cn.dxEHeII.data()},
-                {nr.nHeIII.data(), Er.EHeIII.data(), nr.xnHeIII.data(), Er.xEHeIII.data(), dnr_cn.dnHeIII.data(), dEr_cn.dEHeIII.data(), dnr_cn.dxnHeIII.data(), dEr_cn.dxEHeIII.data()},
-            };
-            const int nsp = sizeof(sp) / sizeof(sp[0]);
-
             // One step size for all species and points (conservative). On a forced step
             // (dtnew <= dtmin or dtfix) a species whose density AND energy would both change
             // by more than accur limits the step globally, instead of being advanced locally
             // by a smaller dt while tmain advances by dtnew.
             double dtstep = dtnew;
-            #pragma omp parallel for reduction(min:dtstep)
-            for (int im = 0; im < NMESHP; ++im) {
-                for (int s = 0; s < nsp; ++s) {
-                    const double chn = std::fabs(sp[s].dn[im]) * dtnew;
-                    const double chE = std::fabs(sp[s].dE[im]) * dtnew;
-                    const double vn = std::fabs(sp[s].n[im]);
-                    const double vE = std::fabs(sp[s].E[im]);
-                    if (vn > 0.0 && vE > 0.0 && chn > accur * vn && chE > accur * vE) {
-                        const double d = dtnew * std::min(accur * vn / chn, accur * vE / chE);
-                        if (std::isfinite(d)) dtstep = std::min(dtstep, d);
-                    }
+            for (const Species &s : species()) {
+                if (!s.E) continue;
+                for (int im = 0; im < NMESHP; ++im) {
+                    const double n = (*s.n)[im], dn = (*s.dn)[im];
+                    // A density already at the floor (nevac) that still decreases is clamped below, so its
+                    // relative change never gets smaller and must not limit the step
+                    if (n <= nevac * (1.0 + 1e-9) && dn < 0.0) continue;
+                    const double dtn = accur * std::fabs(n / dn);
+                    const double dtE = accur * std::fabs((*s.E)[im] / (*s.dE)[im]);
+                    if (dtn > 0.0 && dtE > 0.0 && std::max(dtn, dtE) < dtnew)
+                        dtstep = std::min({dtstep, dtn, dtE});
                 }
             }
             // Safety net against stalling: never go below 1e-3*dtmin (still the same step everywhere)
@@ -297,268 +185,27 @@ void timeStep() {
                      << dtstep << " (dtnew = " << dtnew << ") at t = " << tmain << "\033[0m" << endl;
             }
 
-            #pragma omp parallel for
+            if (fixedTe)
+                for (int im = 0; im < NMESHP; ++im) dEr_cn.dEe[im] = ENERGY_FACTOR * dnr_cn.dne[im] * Tr.Te[im];
+
+            for (const Species &s : species()) {
+                add(*s.n, *s.dn, dtstep);
+                if (s.E) add(*s.E, *s.dE, dtstep);
+                if (s.z >= 0 && !s.nwall) floorDensity(s);
+            }
+            // Quasi-neutrality sets the electron density, at constant temperature
             for (int im = 0; im < NMESHP; ++im) {
-                double neh;
-
-                // Electrons (energy follows density if Te is fixed)
-                nr.ne[im] += dnr_cn.dne[im] * dtstep;
-                nr.xne[im] += dnr_cn.dxne[im] * dtstep;
-                if (fixedTe) {
-                    Er.Ee[im] += 3.0 / 2.0 * dnr_cn.dne[im] * Tr.Te[im] * dtstep;
-                    Er.xEe[im] += 3.0 / 2.0 * dnr_cn.dxne[im] * Tr.Te[im] * dtstep;
-                }
-                else {
-                    Er.Ee[im] += dEr_cn.dEe[im] * dtstep;
-                    Er.xEe[im] += dEr_cn.dxEe[im] * dtstep;
-                }
-
-                // Heavy species
-                for (int s = 1; s < nsp; ++s) {
-                    sp[s].n[im] += sp[s].dn[im] * dtstep;
-                    sp[s].E[im] += sp[s].dE[im] * dtstep;
-                    sp[s].xn[im] += sp[s].dxn[im] * dtstep;
-                    sp[s].xE[im] += sp[s].dxE[im] * dtstep;
-                }
-
-                // Neutral H cannot drop below nevac; keep its temperature
-                if (nr.nH[im] < nevac) {
-                    if (nr.nH[im] > 0.0) {
-                        const double f = nevac / nr.nH[im];
-                        Er.EH[im] *= f;
-                        nr.xnH[im] *= f;
-                        Er.xEH[im] *= f;
-                    }
-                    else { // no meaningful ratio: use the pre-step temperature, gradients rebuilt below
-                        const double Told = (nr_m1.nH[im] > 0.0) ? Er_m1.EH[im] / (3.0 / 2.0 * nr_m1.nH[im]) : Ta0;
-                        Er.EH[im] = 3.0 / 2.0 * nevac * Told;
-                        nr.xnH[im] = 0.0;
-                        Er.xEH[im] = 0.0;
-                    }
-                    nr.nH[im] = nevac;
-                }
-
-                if (bimpur) {
-                    nr.nCI[im] += (dnr_cn.dnCI[im]) * dtstep;
-                    if (nr.nCI[im] < 0) {
-                        cout << " '<0 ts' 10 " << im << " " << mytid << " " << scientific << setprecision(5) << dtstep << endl;
-                    }
-                    nr.nCII[im] += (dnr_cn.dnCII[im]) * dtstep;
-                    if (nr.nCII[im] < 0) {
-                        cout << " '<0 ts' 11 " << im << " " << mytid << " " << scientific << setprecision(5) << dtstep << endl;
-                    }
-                    nr.nCIII[im] += (dnr_cn.dnCIII[im]) * dtstep;
-                    if (nr.nCIII[im] < 0) {
-                        cout << " '<0 ts' 12 " << im << " " << mytid << " " << scientific << setprecision(5) << dtstep << endl;
-                    }
-                    nr.nCIV[im] += (dnr_cn.dnCIV[im]) * dtstep;
-                    if (nr.nCIV[im] < 0) {
-                        cout << " '<0 ts' 13 " << im << " " << mytid << " " << scientific << setprecision(5) << dtstep << endl;
-                    }
-                    nr.nCV[im] += (dnr_cn.dnCV[im]) * dtstep;
-                    if (nr.nCV[im] < 0) {
-                        cout << " '<0 ts' 14 " << im << " " << mytid << " " << scientific << setprecision(5) << dtstep << endl;
-                    }
-
-                    nr.xnCI[im] += (dnr_cn.dxnCI[im]) * dtstep;
-                    nr.xnCII[im] += (dnr_cn.dxnCII[im]) * dtstep;
-                    nr.xnCIII[im] += (dnr_cn.dxnCIII[im]) * dtstep;
-                    nr.xnCIV[im] += (dnr_cn.dxnCIV[im]) * dtstep;
-                    nr.xnCV[im] += (dnr_cn.dxnCV[im]) * dtstep;
-
-                    // carbon densities cannot be lower than nevac (gradients are rebuilt below)
-                    nr.nCI[im]   = std::max(nr.nCI[im],   nevac);
-                    nr.nCII[im]  = std::max(nr.nCII[im],  nevac);
-                    nr.nCIII[im] = std::max(nr.nCIII[im], nevac);
-                    nr.nCIV[im]  = std::max(nr.nCIV[im],  nevac);
-                    nr.nCV[im]   = std::max(nr.nCV[im],   nevac);
-                }
-
-                // density cannot be lower than nevac
-                if (nr.nHi[im] < nevac) {
-                    Er.EHi[im] = Er.EHi[im] * nevac / nr.nHi[im];
-                    nr.xnHi[im] = nr.xnHi[im] * nevac / nr.nHi[im];
-                    Er.xEHi[im] = Er.xEHi[im] * nevac / nr.nHi[im];
-                    nr.nHi[im] = nevac;
-                }
-                if (nr.nH2i[im] < nevac) {
-                    Er.EH2i[im] = Er.EH2i[im] * nevac / nr.nH2i[im];
-                    nr.xnH2i[im] = nr.xnH2i[im] * nevac / nr.nH2i[im];
-                    Er.xEH2i[im] = Er.xEH2i[im] * nevac / nr.nH2i[im];
-                    nr.nH2i[im] = nevac;
-                }
-                if (nr.nH3i[im] < nevac) {
-                    Er.EH3i[im] = Er.EH3i[im] * nevac / nr.nH3i[im];
-                    nr.xnH3i[im] = nr.xnH3i[im] * nevac / nr.nH3i[im];
-                    Er.xEH3i[im] = Er.xEH3i[im] * nevac / nr.nH3i[im];
-                    nr.nH3i[im] = nevac;
-                }
-                if (nr.nHeII[im] < nevac) {
-                    Er.EHeII[im] = Er.EHeII[im] * nevac / nr.nHeII[im];
-                    nr.xnHeII[im] = nr.xnHeII[im] * nevac / nr.nHeII[im];
-                    Er.xEHeII[im] = Er.xEHeII[im] * nevac / nr.nHeII[im];
-                    nr.nHeII[im] = nevac;
-                }
-                if (nr.nHeIII[im] < nevac) {
-                    Er.EHeIII[im] = Er.EHeIII[im] * nevac / nr.nHeIII[im];
-                    nr.xnHeIII[im] = nr.xnHeIII[im] * nevac / nr.nHeIII[im];
-                    Er.xEHeIII[im] = Er.xEHeIII[im] * nevac / nr.nHeIII[im];
-                    nr.nHeIII[im] = nevac;
-                }
-
-                neh = nr.nHi[im] + nr.nH2i[im] + nr.nH3i[im] + nr.nHeII[im] + 2.0 * nr.nHeIII[im];
-                if (bimpur) {
-                    neh += nr.nCII[im] + 2.0 * nr.nCIII[im] + 3.0 * nr.nCIV[im] + 4.0 * nr.nCV[im];
-                }
-                // HERE
-                // cout << neh << endl;
-                Er.Ee[im] = Er.Ee[im] * neh / nr.ne[im];
-                nr.xne[im] = nr.xne[im] * neh / nr.ne[im];
-                Er.xEe[im] = Er.xEe[im] * neh / nr.ne[im];
-                nr.ne[im] = neh;
+                double ne = 0.0;
+                for (const Species &s : species())
+                    if (s.z > 0) ne += s.z * (*s.n)[im];
+                Er.Ee[im] *= ne / nr.ne[im];
+                nr.ne[im] = ne;
             }
-
-            // if (bkipt) {
-//#pragma omp parallel for
-            for (int im = 1; im < NMESHP - 1; ++im) {
-                nr.xne[im] = (nr.ne[im + 1] - nr.ne[im - 1]) / (aR[im + 1] - aR[im - 1]);
-                Er.xEe[im] = (Er.Ee[im + 1] - Er.Ee[im - 1]) / (aR[im + 1] - aR[im - 1]);
-
-                nr.xnH[im] = (nr.nH[im + 1] - nr.nH[im - 1]) / (aR[im + 1] - aR[im - 1]);
-                Er.xEH[im] = (Er.EH[im + 1] - Er.EH[im - 1]) / (aR[im + 1] - aR[im - 1]);
-                //
-                nr.xnH2[im] = (nr.nH2[im + 1] - nr.nH2[im - 1]) / (aR[im + 1] - aR[im - 1]);
-                Er.xEH2[im] = (Er.EH2[im + 1] - Er.EH2[im - 1]) / (aR[im + 1] - aR[im - 1]);
-
-                nr.xnHi[im] = (nr.nHi[im + 1] - nr.nHi[im - 1]) / (aR[im + 1] - aR[im - 1]);
-                Er.xEHi[im] = (Er.EHi[im + 1] - Er.EHi[im - 1]) / (aR[im + 1] - aR[im - 1]);
-
-                nr.xnH2i[im] = (nr.nH2i[im + 1] - nr.nH2i[im - 1]) / (aR[im + 1] - aR[im - 1]);
-                Er.xEH2i[im] = (Er.EH2i[im + 1] - Er.EH2i[im - 1]) / (aR[im + 1] - aR[im - 1]);
-
-                nr.xnH3i[im] = (nr.nH3i[im + 1] - nr.nH3i[im - 1]) / (aR[im + 1] - aR[im - 1]);
-                Er.xEH3i[im] = (Er.EH3i[im + 1] - Er.EH3i[im - 1]) / (aR[im + 1] - aR[im - 1]);
-
-                nr.xnHeI[im] = (nr.nHeI[im + 1] - nr.nHeI[im - 1]) / (aR[im + 1] - aR[im - 1]);
-                Er.xEHeI[im] = (Er.EHeI[im + 1] - Er.EHeI[im - 1]) / (aR[im + 1] - aR[im - 1]);
-
-                nr.xnHeII[im] = (nr.nHeII[im + 1] - nr.nHeII[im - 1]) / (aR[im + 1] - aR[im - 1]);
-                Er.xEHeII[im] = (Er.EHeII[im + 1] - Er.EHeII[im - 1]) / (aR[im + 1] - aR[im - 1]);
-
-                nr.xnHeIII[im] = (nr.nHeIII[im + 1] - nr.nHeIII[im - 1]) / (aR[im + 1] - aR[im - 1]);
-                Er.xEHeIII[im] = (Er.EHeIII[im + 1] - Er.EHeIII[im - 1]) / (aR[im + 1] - aR[im - 1]);
-            }
-
-            nr.xne[0] = (nr.ne[1] - nr.ne[0]) / (aR[1] - aR[0]);
-            Er.xEe[0] = (Er.Ee[1] - Er.Ee[0]) / (aR[1] - aR[0]);
-            nr.xne[NMESHP - 1] = (nr.ne[NMESHP - 1] - nr.ne[NMESHP - 2]) / (aR[NMESHP - 1] - aR[NMESHP - 2]);
-            Er.xEe[NMESHP - 1] = (Er.Ee[NMESHP - 1] - Er.Ee[NMESHP - 2]) / (aR[NMESHP - 1] - aR[NMESHP - 2]);
-
-            nr.xnHi[0] = (nr.nHi[1] - nr.nHi[0]) / (aR[1] - aR[0]);
-            Er.xEHi[0] = (Er.EHi[1] - Er.EHi[0]) / (aR[1] - aR[0]);
-            nr.xnHi[NMESHP - 1] = (nr.nHi[NMESHP - 1] - nr.nHi[NMESHP - 2]) / (aR[NMESHP - 1] - aR[NMESHP - 2]);
-            Er.xEHi[NMESHP - 1] = (Er.EHi[NMESHP - 1] - Er.EHi[NMESHP - 2]) / (aR[NMESHP - 1] - aR[NMESHP - 2]);
-
-            nr.xnH2i[0] = (nr.nH2i[1] - nr.nH2i[0]) / (aR[1] - aR[0]);
-            Er.xEH2i[0] = (Er.EH2i[1] - Er.EH2i[0]) / (aR[1] - aR[0]);
-            nr.xnH2i[NMESHP - 1] = (nr.nH2i[NMESHP - 1] - nr.nH2i[NMESHP - 2]) / (aR[NMESHP - 1] - aR[NMESHP - 2]);
-            Er.xEH2i[NMESHP - 1] = (Er.EH2i[NMESHP - 1] - Er.EH2i[NMESHP - 2]) / (aR[NMESHP - 1] - aR[NMESHP - 2]);
-
-            nr.xnH3i[0] = (nr.nH3i[1] - nr.nH3i[0]) / (aR[1] - aR[0]);
-            Er.xEH3i[0] = (Er.EH3i[1] - Er.EH3i[0]) / (aR[1] - aR[0]);
-            nr.xnH3i[NMESHP - 1] = (nr.nH3i[NMESHP - 1] - nr.nH3i[NMESHP - 2]) / (aR[NMESHP - 1] - aR[NMESHP - 2]);
-            Er.xEH3i[NMESHP - 1] = (Er.EH3i[NMESHP - 1] - Er.EH3i[NMESHP - 2]) / (aR[NMESHP - 1] - aR[NMESHP - 2]);
-
-            nr.xnHeII[0] = (nr.nHeII[1] - nr.nHeII[0]) / (aR[1] - aR[0]);
-            Er.xEHeII[0] = (Er.EHeII[1] - Er.EHeII[0]) / (aR[1] - aR[0]);
-            nr.xnHeII[NMESHP - 1] = (nr.nHeII[NMESHP - 1] - nr.nHeII[NMESHP - 2]) / (aR[NMESHP - 1] - aR[NMESHP - 2]);
-            Er.xEHeII[NMESHP - 1] = (Er.EHeII[NMESHP - 1] - Er.EHeII[NMESHP - 2]) / (aR[NMESHP - 1] - aR[NMESHP - 2]);
-
-            nr.xnHeIII[0] = (nr.nHeIII[1] - nr.nHeIII[0]) / (aR[1] - aR[0]);
-            Er.xEHeIII[0] = (Er.EHeIII[1] - Er.EHeIII[0]) / (aR[1] - aR[0]);
-            nr.xnHeIII[NMESHP - 1] = (nr.nHeIII[NMESHP - 1] - nr.nHeIII[NMESHP - 2]) / (aR[NMESHP - 1] - aR[NMESHP - 2]);
-            Er.xEHeIII[NMESHP - 1] = (Er.EHeIII[NMESHP - 1] - Er.EHeIII[NMESHP - 2]) / (aR[NMESHP - 1] - aR[NMESHP - 2]);
-
-            // Carbon gradients: rebuild from the (floored) densities, like the other species
-            if (bimpur) {
-                double *nC[]  = {nr.nCI.data(), nr.nCII.data(), nr.nCIII.data(), nr.nCIV.data(), nr.nCV.data()};
-                double *xnC[] = {nr.xnCI.data(), nr.xnCII.data(), nr.xnCIII.data(), nr.xnCIV.data(), nr.xnCV.data()};
-                for (int s = 0; s < 5; ++s) {
-                    for (int im = 1; im < NMESHP - 1; ++im) {
-                        xnC[s][im] = (nC[s][im + 1] - nC[s][im - 1]) / (aR[im + 1] - aR[im - 1]);
-                    }
-                    xnC[s][0] = (nC[s][1] - nC[s][0]) / (aR[1] - aR[0]);
-                    xnC[s][NMESHP - 1] = (nC[s][NMESHP - 1] - nC[s][NMESHP - 2]) / (aR[NMESHP - 1] - aR[NMESHP - 2]);
-                }
-            }
-
-//#pragma omp parallel for
-            for (int im = 0; im < NMESHP; ++im) {
-                // temperature cannot be lower than vessel temperature (Ta0)
-                if (Er.Ee[im] / (3.0 / 2.0 * nr.ne[im]) < 0.1) {
-                    Er.xEe[im] = Er.xEe[im] * (3.0 / 2.0 * nr.ne[im]) * Ta0 / Er.Ee[im];
-                    Er.Ee[im] = (3.0 / 2.0 * nr.ne[im]) * 0.1;
-                }
-                if (Er.EH[im] / (3.0 / 2.0 * nr.nH[im]) < 0.1) {
-                    Er.xEH[im] = Er.xEH[im] * (3.0 / 2.0 * nr.nH[im]) * Ta0 / Er.EH[im];
-                    Er.EH[im] = (3.0 / 2.0 * nr.nH[im]) * 0.1;
-                }
-                if (Er.EH2[im] / (3.0 / 2.0 * nr.nH2[im]) < Ta0) {
-                    Er.xEH2[im] = Er.xEH2[im] * (3.0 / 2.0 * nr.nH2[im]) * Ta0 / Er.EH2[im];
-                    Er.EH2[im] = (3.0 / 2.0 * nr.nH2[im]) * Ta0;
-                }
-                if (Er.EHi[im] / (3.0 / 2.0 * nr.nHi[im]) < 0.1) {
-                    Er.xEHi[im] = Er.xEHi[im] * (3.0 / 2.0 * nr.nHi[im]) * Ta0 / Er.EHi[im];
-                    Er.EHi[im] = (3.0 / 2.0 * nr.nHi[im]) * 0.1;
-                }
-                if (Er.EH2i[im] / (3.0 / 2.0 * nr.nH2i[im]) < 0.1) {
-                    Er.xEH2i[im] = Er.xEH2i[im] * (3.0 / 2.0 * nr.nH2i[im]) * Ta0 / Er.EH2i[im];
-                    Er.EH2i[im] = (3.0 / 2.0 * nr.nH2i[im]) * 0.1;
-                }
-                if (Er.EH3i[im] / (3.0 / 2.0 * nr.nH3i[im]) < 0.1) {
-                    Er.xEH3i[im] = Er.xEH3i[im] * (3.0 / 2.0 * nr.nH3i[im]) * Ta0 / Er.EH3i[im];
-                    Er.EH3i[im] = (3.0 / 2.0 * nr.nH3i[im]) * 0.1;
-                }
-                if (Er.EHeI[im] / (3.0 / 2.0 * nr.nHeI[im]) < Ta0) {
-                    Er.xEHeI[im] = Er.xEHeI[im] * (3.0 / 2.0 * nr.nHeI[im]) * Ta0 / Er.EHeI[im];
-                    Er.EHeI[im] = (3.0 / 2.0 * nr.nHeI[im]) * Ta0;
-                }
-                if (Er.EHeII[im] / (3.0 / 2.0 * nr.nHeII[im]) < 0.1) {
-                    Er.xEHeII[im] = Er.xEHeII[im] * (3.0 / 2.0 * nr.nHeII[im]) * Ta0 / Er.EHeII[im];
-                    Er.EHeII[im] = (3.0 / 2.0 * nr.nHeII[im]) * 0.1;
-                }
-                if (Er.EHeIII[im] / (3.0 / 2.0 * nr.nHeIII[im]) < 0.1) {
-                    Er.xEHeIII[im] = Er.xEHeIII[im] * (3.0 / 2.0 * nr.nHeIII[im]) * Ta0 / Er.EHeIII[im];
-                    Er.EHeIII[im] = (3.0 / 2.0 * nr.nHeIII[im]) * 0.1;
-                }
-                // temperature cannot be higher than ...
-                if (Er.Ee[im] / (3.0 / 2.0 * nr.ne[im]) > 1e3) {
-                    Er.xEe[im] = Er.xEe[im] * (3.0 / 2.0 * nr.ne[im]) * Ta0 / Er.Ee[im];
-                    Er.Ee[im] = (3.0 / 2.0 * nr.ne[im]) * 1e3;
-                }
-                if (Er.EH[im] / (3.0 / 2.0 * nr.nH[im]) > 1e3) {
-                    Er.xEH[im] = Er.xEH[im] * (3.0 / 2.0 * nr.nH[im]) * Ta0 / Er.EH[im];
-                    Er.EH[im] = (3.0 / 2.0 * nr.nH[im]) * 1e3;
-                }
-                if (Er.EHi[im] / (3.0 / 2.0 * nr.nHi[im]) > 1e3) {
-                    Er.xEHi[im] = Er.xEHi[im] * (3.0 / 2.0 * nr.nHi[im]) * Ta0 / Er.EHi[im];
-                    Er.EHi[im] = (3.0 / 2.0 * nr.nHi[im]) * 1e3;
-                }
-                if (Er.EH2i[im] / (3.0 / 2.0 * nr.nH2i[im]) > 1e3) {
-                    Er.xEH2i[im] = Er.xEH2i[im] * (3.0 / 2.0 * nr.nH2i[im]) * Ta0 / Er.EH2i[im];
-                    Er.EH2i[im] = (3.0 / 2.0 * nr.nH2i[im]) * 1e3;
-                }
-                if (Er.EH3i[im] / (3.0 / 2.0 * nr.nH3i[im]) > 1e3) {
-                    Er.xEH3i[im] = Er.xEH3i[im] * (3.0 / 2.0 * nr.nH3i[im]) * Ta0 / Er.EH3i[im];
-                    Er.EH3i[im] = (3.0 / 2.0 * nr.nH3i[im]) * 1e3;
-                }
-                if (Er.EHeII[im] / (3.0 / 2.0 * nr.nHeII[im]) > 1e3) {
-                    Er.xEHeII[im] = Er.xEHeII[im] * (3.0 / 2.0 * nr.nHeII[im]) * Ta0 / Er.EHeII[im];
-                    Er.EHeII[im] = (3.0 / 2.0 * nr.nHeII[im]) * 1e3;
-                }
-                if (Er.EHeIII[im] / (3.0 / 2.0 * nr.nHeIII[im]) > 1e3) {
-                    Er.xEHeIII[im] = Er.xEHeIII[im] * (3.0 / 2.0 * nr.nHeIII[im]) * Ta0 / Er.EHeIII[im];
-                    Er.EHeIII[im] = (3.0 / 2.0 * nr.nHeIII[im]) * 1e3;
+            for (const Species &s : species()) {
+                rebuildSlope(*s.xn, *s.n);
+                if (s.E) {
+                    rebuildSlope(*s.xE, *s.E);
+                    limitTemperature(s);
                 }
             }
 
@@ -570,8 +217,6 @@ void timeStep() {
             oldtstep = dtstep;
             olddaccur = daccur;
 
-            nr_p1 = nr;
-            Er_p1 = Er;
         }
 
         dtcalc = dt; //

@@ -5,7 +5,6 @@
 #include "transport.h"
 #include "fileHandler.h"
 
-void solverInit();
 void solverAb_x();
 
 #endif // SOLVER_H
