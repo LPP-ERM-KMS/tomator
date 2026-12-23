@@ -2,8 +2,7 @@
 #include "../Vars/globalVariables.h"
 #include "../Vars/positions.h"
 
-BlockTri Tb, Sb, Eb, Dionb, Vionb, DHb, DH2b, DHeb, DCb;
-BlockTriLU luIonN, luIonE;
+BlockTri Tb, Sb;
 
 void BlockTri::fromSparse(const Eigen::SparseMatrix<double, Eigen::RowMajor> &M) {
     resize(M.rows() / 2);
@@ -32,6 +31,16 @@ void BlockTri::mul(const double *__restrict x, double *__restrict y) const {
         y[2 * i] = y0;
         y[2 * i + 1] = y1;
     }
+}
+
+BlockTri combine(double a, const BlockTri &A, double b, const BlockTri &B) {
+    BlockTri C = A;
+    for (int q = 0; q < 4 * C.n; ++q) {
+        C.l[q] = a * A.l[q] + b * B.l[q];
+        C.d[q] = a * A.d[q] + b * B.d[q];
+        C.u[q] = a * A.u[q] + b * B.u[q];
+    }
+    return C;
 }
 
 // X in {D,V}: names of the coefficient arrays in positions.h
@@ -70,20 +79,19 @@ void BlockTri::mul(const double *__restrict x, double *__restrict y) const {
 void assembleDiff(BlockTri &M, const std::vector<double> &c) { ASSEMBLE(D, b) }
 void assembleConv(BlockTri &M, const std::vector<double> &c) { ASSEMBLE(V, v) }
 
-void BlockTriLU::factor(const BlockTri &T, const BlockTri *Dm, double sd, const BlockTri *Vm, double sv) {
+void BlockTriLU::factor(const BlockTri &T, const BlockTri &K, double s) {
     n = T.n;
-    if ((int)di.size() != 4 * n) { lh.resize(4 * n); di.resize(4 * n); uh.resize(4 * n); }
-    const double *Dl = Dm->l.data(), *Dd = Dm->d.data(), *Du = Dm->u.data();
-    const double *Vl = Vm ? Vm->l.data() : nullptr, *Vd = Vm ? Vm->d.data() : nullptr, *Vu = Vm ? Vm->u.data() : nullptr;
+    lh.resize(4 * n);
+    di.resize(4 * n);
+    uh.resize(4 * n);
     double pi_[4] = {0, 0, 0, 0}, pu[4] = {0, 0, 0, 0};
     for (int i = 0; i < n; ++i) {
         double L[4], D[4], U[4];
         for (int k = 0; k < 4; ++k) {
             const int q = 4 * i + k;
-            L[k] = T.l[q] + sd * Dl[q];
-            D[k] = T.d[q] + sd * Dd[q];
-            U[k] = T.u[q] + sd * Du[q];
-            if (Vm) { L[k] += sv * Vl[q]; D[k] += sv * Vd[q]; U[k] += sv * Vu[q]; }
+            L[k] = T.l[q] + s * K.l[q];
+            D[k] = T.d[q] + s * K.d[q];
+            U[k] = T.u[q] + s * K.u[q];
         }
         double H[4] = {0, 0, 0, 0};
         if (i > 0) {
@@ -111,24 +119,24 @@ void BlockTriLU::factor(const BlockTri &T, const BlockTri *Dm, double sd, const 
     }
 }
 
+void BlockTriLU::solve(double *b) const {
+    for (int i = 1; i < n; ++i) {
+        const double *L = &lh[4 * i], *p = &b[2 * i - 2];
+        b[2 * i] -= L[0] * p[0] + L[1] * p[1];
+        b[2 * i + 1] -= L[2] * p[0] + L[3] * p[1];
+    }
+    double p0 = 0.0, p1 = 0.0;
+    for (int i = n - 1; i >= 0; --i) {
+        const double *I = &di[4 * i], *U = &uh[4 * i];
+        const double y0 = b[2 * i], y1 = b[2 * i + 1];
+        const double x0 = (I[0] * y0 + I[1] * y1) - (U[0] * p0 + U[1] * p1);
+        const double x1 = (I[2] * y0 + I[3] * y1) - (U[2] * p0 + U[3] * p1);
+        b[2 * i] = p0 = x0;
+        b[2 * i + 1] = p1 = x1;
+    }
+}
+
 void blockTriInit() {
     Tb.fromSparse(Ts);
     Sb.fromSparse(Ss);
-    Eb.fromSparse(Es);
-}
-
-void rhsBDF2(Eigen::VectorXd &b, const Eigen::VectorXd &b1, const BlockTri &Msrc, const Eigen::VectorXd &S, double dt) {
-    static std::vector<double> t, s, ts;
-    const int m = b.size();
-    if ((int)t.size() != m) { t.resize(m); s.resize(m); ts.resize(m); }
-    const double k = coef1 * dt;
-    if (&Msrc == &Tb) {
-        for (int i = 0; i < m; ++i) t[i] = coef2 * b[i] - coef3 * b1[i] + k * S[i];
-        Tb.mul(t.data(), b.data());
-    } else {
-        for (int i = 0; i < m; ++i) { t[i] = coef2 * b[i] - coef3 * b1[i]; s[i] = k * S[i]; }
-        Msrc.mul(s.data(), ts.data());
-        Tb.mul(t.data(), b.data());
-        for (int i = 0; i < m; ++i) b[i] += ts[i];
-    }
 }

@@ -12,5 +12,4 @@ void allocateGrid(int n) {
     NMESHP = n;
     allocateGlobalVariables(n);
     allocatePositions(n);
-    allocateSolverVariables(n);
 }

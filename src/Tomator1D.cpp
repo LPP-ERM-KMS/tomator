@@ -6,6 +6,7 @@
 #include <omp.h>
 
 // Function definitions
+#include "Funcs/blockTri.h"
 #include "Funcs/coupledpower.h"
 #include "Funcs/extractor.h"
 #include "Funcs/fileHandler.h"
@@ -16,6 +17,7 @@
 
 // Global variables
 #include "Vars/simparam.h"
+#include "Vars/species.h"
 
 using namespace std;
 
@@ -73,7 +75,7 @@ int main(int argc, char *argv[]) {
 
 
         init_positions();
-        solverInit();
+        blockTriInit();
 
         nHeI0 = computeN(pHe, Ta0);
         nH20 = computeN(pH2, Ta0);
@@ -132,18 +134,9 @@ void simulationLoop(double tstartloop, ofstream *outFile, int timeSteps) { // ca
     while (tmain < tmainend) {
         tstartloop = omp_get_wtime();
 
-        auto temperature = [](std::vector<double> &T, const std::vector<double> &E, const std::vector<double> &n) {
-            for (int im = 0; im < NMESHP; ++im) T[im] = E[im] / (ENERGY_FACTOR * n[im]);
-        };
-        temperature(Tr.Te, Er.Ee, nr.ne);
-        temperature(Tr.TH, Er.EH, nr.nH);
-        temperature(Tr.TH2, Er.EH2, nr.nH2);
-        temperature(Tr.THi, Er.EHi, nr.nHi);
-        temperature(Tr.TH2i, Er.EH2i, nr.nH2i);
-        temperature(Tr.TH3i, Er.EH3i, nr.nH3i);
-        temperature(Tr.THeI, Er.EHeI, nr.nHeI);
-        temperature(Tr.THeII, Er.EHeII, nr.nHeII);
-        temperature(Tr.THeIII, Er.EHeIII, nr.nHeIII);
+        for (const Species &s : species())
+            if (s.E)
+                for (int im = 0; im < NMESHP; ++im) (*s.T)[im] = (*s.E)[im] / (ENERGY_FACTOR * (*s.n)[im]);
         dnr.zero();
         dEr.zero();
         colrate.zero();
@@ -154,8 +147,9 @@ void simulationLoop(double tstartloop, ofstream *outFile, int timeSteps) { // ca
             collisions(); // present in file collisions.cpp
         }
 
-        for (std::vector<double> *d : {&dEr.dEe, &dEr.dEH, &dEr.dEHi, &dEr.dEH2, &dEr.dEH2i, &dEr.dEH3i, &dEr.dEHeI, &dEr.dEHeII, &dEr.dEHeIII})
-            for (int im = 0; im < NMESHP; ++im) (*d)[im] *= ENERGY_FACTOR;
+        for (const Species &s : species())
+            if (s.E)
+                for (double &source : *s.SE) source *= ENERGY_FACTOR;
         StepTimer[1] = omp_get_wtime();
 
         if (bedge) {
