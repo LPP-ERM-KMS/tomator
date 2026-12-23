@@ -38,7 +38,9 @@ JOBS="${JOBS:-4}"                          # runs at the same time
 TOL="${TOL:-0.1}"                          # stop when the step in D and V is below 10 %
 OBJECTIVE="${OBJECTIVE:-mismatch_end}"     # mismatch_end | rate_mean | rate_start
 WINDOW="${WINDOW:-95 100}"                 # compared region (cm); cut at Rant anyway
+SKIP="${SKIP:-}"                           # range(s) in it to leave out (cm), e.g. "95 97.5"
 FIT="${FIT:-ne:N:1e-6:1 Te:T:1:1}"         # quantity:column:scale:weight
+#   probe current instead of ne:  FIT="ne*sqrt(Te):N*sqrt(T):1e-6:1 Te:T:1:1"
 SMOOTH="${SMOOTH:-3}"                      # moving average over the measured points
 # measured file: R (cm) = R_OFFSET + R_SCALE * POS (POS in mm, positive towards the HFS)
 R_COL="${R_COL:-POS}"; R_OFFSET="${R_OFFSET:-78}"; R_SCALE="${R_SCALE:--0.1}"
@@ -93,6 +95,7 @@ fi
 
 # 2. the (D, V) search
 CHECK="--window $WINDOW --target '$PROFILE' --target-r-col $R_COL --target-r-offset $R_OFFSET --target-r-scale $R_SCALE --fit $FIT"
+[[ -n "$SKIP" ]] && CHECK+=" --skip $SKIP"
 EXTRA=()
 [[ -n "$SUGGEST_ONLY" ]] && EXTRA+=("$SUGGEST_ONLY")
 [[ -n "${POINTS:-}" ]] && { read -r -a pts <<< "$POINTS"; EXTRA+=(--points "${pts[@]}"); }   # extra D,V pairs

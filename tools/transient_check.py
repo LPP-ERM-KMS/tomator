@@ -28,7 +28,14 @@ Metrics per slice k (inside the window, values below --floor x max|q| are floore
   mismatch  RMS of (q_k - target) / |target|              (only with --target)
 
 Quantities: any column of the results file (ne, nHi, nH, ...), or a temperature
-T<species> = E<species> / (1.5 n<species>), e.g. Te, THi.
+T<species> = E<species> / (1.5 n<species>), e.g. Te, THi, or n<species>*sqrt(T<species>),
+e.g. "ne*sqrt(Te)". Langmuir probes usually get ne from the ion saturation current and Te
+(ne ~ I / sqrt(Te)), so an error in Te also enters ne; ne*sqrt(Te) follows the measured
+current and is free of it. The matching target column is written the same way, "N*sqrt(T)".
+
+--skip R1 R2 leaves a range inside the window out of the rate and the mismatch, e.g. where the
+measurement is not trusted; more ranges: --skip R1 R2 R3 R4. Measured points inside it are not
+used at all, so the mismatch also leaves out the gap up to the nearest measured point outside it.
 
 Examples:
   python tools/transient_check.py Res_20261207_101500.csv --window 95 104
@@ -39,6 +46,10 @@ Examples:
   # density and temperature together, equal weights (quantity:column:scale:weight):
   python tools/transient_check.py run_*.csv --window 95 104 --target 11.44Mhz.csv \
       --target-r-col POS --target-r-offset 78 --target-r-scale -0.1 --fit ne:N:1e-6:1 Te:T:1:1
+  # probe current and temperature, without 95..97.5 cm (quote the specs, they contain * and brackets):
+  python tools/transient_check.py run_*.csv --window 85 98.5 --skip 95 97.5 --target 11.44Mhz.csv \
+      --target-r-col POS --target-r-offset 78 --target-r-scale -0.1 \
+      --fit "ne*sqrt(Te):N*sqrt(T):1e-6:1" Te:T:1:1
 
 Target file: columns of R and value, comma- or whitespace-separated, an optional header
 line. By default R is column 0 and the value column 1; pick others by index or header name
@@ -54,12 +65,19 @@ import csv
 import json
 import math
 import os
+import re
 import sys
 
 
 # ----------------------------------------------------------------------------
 # Reading
 # ----------------------------------------------------------------------------
+def split_product(spec):
+    """("A", "B") for "A*sqrt(B)", else None."""
+    m = re.fullmatch(r"\s*([^*()]+?)\s*\*\s*sqrt\(\s*([^*()]+?)\s*\)\s*", spec)
+    return m.groups() if m else None
+
+
 def read_results(path, quantities):
     """Return a sorted list of (t, R[], {quantity: q[]}) from a Tomator results file."""
     with open(path, newline="") as f:
@@ -73,12 +91,18 @@ def read_results(path, quantities):
             return col[name]
 
         it, ir = need("tmain"), need("RadialPositions")
-        cols = []                                       # (column, energy column or None) per quantity
+        cols = []                                       # (column, energy column or None, times sqrt(T)?) per quantity
         for quantity in quantities:
-            if quantity in col:
-                cols.append((col[quantity], None))
+            prod = split_product(quantity)
+            if prod:
+                n, T = prod
+                if not (n[:1] == "n" and T == "T" + n[1:] and n in col and "E" + n[1:] in col):
+                    sys.exit(f"{path}: quantity '{quantity}': use n<species>*sqrt(T<species>), e.g. ne*sqrt(Te)")
+                cols.append((col[n], col["E" + n[1:]], True))
+            elif quantity in col:
+                cols.append((col[quantity], None, False))
             elif quantity.startswith("T") and ("E" + quantity[1:]) in col and ("n" + quantity[1:]) in col:
-                cols.append((col["n" + quantity[1:]], col["E" + quantity[1:]]))   # T = E / (1.5 n)
+                cols.append((col["n" + quantity[1:]], col["E" + quantity[1:]], False))   # T = E / (1.5 n)
             else:
                 sys.exit(f"{path}: unknown quantity '{quantity}'")
 
@@ -89,10 +113,11 @@ def read_results(path, quantities):
             try:
                 t = float(row[it]); r = float(row[ir])
                 vals = []
-                for iq, iE in cols:
+                for iq, iE, times_sqrt in cols:
                     v = float(row[iq])
                     if iE is not None:
-                        v = float(row[iE]) / (1.5 * v) if v != 0 else float("nan")
+                        T = float(row[iE]) / (1.5 * v) if v != 0 else float("nan")
+                        v = v * math.sqrt(max(T, 0.0)) if times_sqrt else T
                     vals.append(v)
             except ValueError:
                 continue
@@ -115,7 +140,8 @@ def read_results(path, quantities):
 def read_target(path, r_scale, v_scale, r_col="0", v_col="1", r_offset=0.0):
     """
     Target profile from a text/CSV file. r_col / v_col select the R and value columns by
-    0-based index or by header name (e.g. "R" and "n" in a measured R,T,n profile).
+    0-based index or by header name (e.g. "R" and "n" in a measured R,T,n profile);
+    v_col may also be "A*sqrt(B)" with two columns (T in eV).
     R (cm) = r_offset + r_scale * (value in the R column).
     """
     pts = []
@@ -139,10 +165,12 @@ def read_target(path, r_scale, v_scale, r_col="0", v_col="1", r_offset=0.0):
                 if header is None and not pts:
                     header = parts                      # first non-numeric line: header
                 continue                                # header or comment line
-            ir, iv = index(r_col), index(v_col)
-            if max(ir, iv) >= len(vals):
+            prod = split_product(v_col)
+            ir, iv = index(r_col), [index(c) for c in (prod or (v_col,))]
+            if max(ir, *iv) >= len(vals):
                 continue
-            pts.append((r_offset + vals[ir] * r_scale, vals[iv] * v_scale))
+            v = vals[iv[0]] * (math.sqrt(max(vals[iv[1]], 0.0)) if prod else 1.0)
+            pts.append((r_offset + vals[ir] * r_scale, v * v_scale))
     if len(pts) < 2:
         sys.exit(f"{path}: need at least two (R, value) points")
     pts.sort()
@@ -168,13 +196,28 @@ def rms(values):
     return math.sqrt(sum(v * v for v in values) / len(values)) if values else float("nan")
 
 
-def analyse(slices, window, floor_frac, target):
+def skipped(r, skip):
+    return any(lo <= r <= hi for lo, hi in skip)
+
+
+def uses_skipped(r, xs, skip):
+    """True if interpolating the target at r would use a target point inside a skipped range."""
+    j = bisect.bisect_left(xs, r)
+    if j < len(xs) and xs[j] == r:
+        near = xs[j:j + 1]
+    else:
+        near = xs[max(0, j - 1):j + 1]
+    return any(skipped(x, skip) for x in near)
+
+
+def analyse(slices, window, floor_frac, target, skip=()):
     rows = []
     prev = None
     for t, R, q in slices:
-        idx = [i for i, r in enumerate(R) if window[0] <= r <= window[1]]
+        idx = [i for i, r in enumerate(R) if window[0] <= r <= window[1] and not skipped(r, skip)]
         if not idx:
-            sys.exit(f"no grid points inside the window {window[0]}..{window[1]} cm")
+            sys.exit(f"no grid points inside the window {window[0]}..{window[1]} cm"
+                     + (" outside the skipped ranges" if skip else ""))
         qmax = max(abs(q[i]) for i in idx if math.isfinite(q[i]))
         floor = floor_frac * qmax if qmax > 0 else 1.0
         row = dict(t=t, rate=float("nan"), dq=float("nan"), mismatch=float("nan"))
@@ -191,6 +234,8 @@ def analyse(slices, window, floor_frac, target):
             tmax = max(abs(v) for v in TV)
             mis = []
             for i in idx:
+                if skip and uses_skipped(R[i], TR, skip):
+                    continue                            # between a trusted and a skipped measured point
                 tv = interp(R[i], TR, TV)
                 mis.append((q[i] - tv) / max(abs(tv), floor_frac * tmax))
             row["mismatch"] = rms(mis)
@@ -266,7 +311,7 @@ def summary(path, rows, max_rate, consecutive, term_rows=None, labels=None):
     return out
 
 
-def plot(results, terms, window, path_png):
+def plot(results, terms, window, path_png, skip=()):
     try:
         import matplotlib
         matplotlib.use("Agg")
@@ -299,6 +344,8 @@ def plot(results, terms, window, path_png):
             TR, TV = term["target"]
             sel = [i for i, r in enumerate(TR) if window[0] <= r <= window[1]] or range(len(TR))
             a.plot([TR[i] for i in sel], [TV[i] for i in sel], "k--", lw=2, label="target")
+        for lo, hi in skip:
+            a.axvspan(max(lo, window[0]), min(hi, window[1]), color="0.85", label="not compared")
         a.set_xlabel("R (cm)"); a.set_ylabel(term["quantity"]); a.set_title(f"last saved {term['quantity']}")
     for a in ax:
         a.legend(fontsize=7)
@@ -313,6 +360,8 @@ def main():
     ap.add_argument("results", nargs="+", help="Tomator results file(s)")
     ap.add_argument("--quantity", default="ne", help="column (ne, nHi, ...) or temperature (Te, THi, ...)")
     ap.add_argument("--window", nargs=2, type=float, metavar=("RMIN", "RMAX"), help="radial window in cm (default: whole grid)")
+    ap.add_argument("--skip", nargs="+", type=float, default=[], metavar="R",
+                    help="range(s) in cm to leave out of the comparison, in pairs: RMIN RMAX [RMIN RMAX ...]")
     ap.add_argument("--target", help="target profile: R (cm) and value per line")
     ap.add_argument("--target-cols", nargs=2, default=None, metavar=("RCOL", "VCOL"),
                     help="R and value columns of the target file, by 0-based index or header name (default 0 1)")
@@ -334,6 +383,10 @@ def main():
     ap.add_argument("--plot", help="write a PNG with rate, mismatch and profiles")
     ap.add_argument("--json", help="also write the summary lines to this JSON file (used by tools/dv_scan.py)")
     args = ap.parse_args()
+
+    if len(args.skip) % 2 or any(lo >= hi for lo, hi in zip(args.skip[::2], args.skip[1::2])):
+        sys.exit("--skip: give pairs RMIN RMAX with RMIN < RMAX")
+    skip = list(zip(args.skip[::2], args.skip[1::2]))
 
     # terms: (quantity, target, weight)
     terms = []
@@ -368,7 +421,7 @@ def main():
     for path in args.results:
         slices = read_results(path, quantities)
         window = args.window or (slices[0][1][0], slices[0][1][-1])
-        term_rows = [analyse([(t, R, qd[term["quantity"]]) for t, R, qd in slices], window, args.floor, term["target"])
+        term_rows = [analyse([(t, R, qd[term["quantity"]]) for t, R, qd in slices], window, args.floor, term["target"], skip)
                      for term in terms]
         rows = term_rows[0] if len(terms) == 1 else combine(term_rows, weights)
         results.append((path, slices, rows))
@@ -385,7 +438,8 @@ def main():
                   else f"  -> not steady yet (rate < {args.max_rate:g} /s for {args.consecutive} saves never reached; "
                        f"last tau = {fmt(1 / rows[-1]['rate'] if rows[-1]['rate'] > 0 else float('nan'))} s)")
 
-    print(f"\nSummary ({what}{', window ' + str(args.window[0]) + '..' + str(args.window[1]) + ' cm' if args.window else ''}):")
+    print(f"\nSummary ({what}{', window ' + str(args.window[0]) + '..' + str(args.window[1]) + ' cm' if args.window else ''}"
+          + "".join(f", without {lo:g}..{hi:g} cm" for lo, hi in skip) + "):")
     has_target = any(term["target"] is not None for term in terms)
     multi = len(terms) > 1
     print(f"  {'file':<32} {'t_end':>10} {'rate start':>11} {'rate end':>11} {'t_steady':>10}"
@@ -409,7 +463,7 @@ def main():
         with open(args.json, "w") as f:
             json.dump(clean, f, indent=1)
     if args.plot:
-        plot(results, terms, args.window or (results[0][1][0][1][0], results[0][1][0][1][-1]), args.plot)
+        plot(results, terms, args.window or (results[0][1][0][1][0], results[0][1][0][1][-1]), args.plot, skip)
 
 
 if __name__ == "__main__":

@@ -16,7 +16,9 @@ Finished runs are never repeated: rerun with other pairs and the old ones are re
 
 Comparison window: only the profile IN FRONT of the antenna (plasma side, R <= Rant) is
 compared. The upper end of --window in --check is cut at general_ic.Rant from the base input;
-without --window the window is R - a .. Rant.
+without --window the window is R - a .. Rant. --skip R1 R2 in --check leaves out a range inside it.
+Runs do not depend on --check: after changing --window, --skip or --fit the finished runs are
+reused and only ranked again.
 
 Objective (--objective), smaller is better:
   mismatch_end  distance to the target at the end of the run (default). For long enough
@@ -422,16 +424,17 @@ def suggest(runs, n, tol, state, default_step=math.log10(2)):
     return out, best, False
 
 
-def load_state(outdir, settings, objective):
+def load_state(outdir, settings, objective, check):
     path = os.path.join(outdir, "search_state.json")
     try:
         with open(path) as f:
             state = json.load(f)
-        if state.get("settings") == settings and state.get("objective") == objective:
+        if state.get("settings") == settings and state.get("objective") == objective \
+                and state.get("check") == check:          # another comparison: start the search steps anew
             return state
     except (OSError, json.JSONDecodeError):
         pass
-    return dict(settings=settings, objective=objective)
+    return dict(settings=settings, objective=objective, check=check)
 
 
 def save_state(outdir, state):
@@ -516,7 +519,7 @@ def main():
                  "and no --D/--V or --points given (see the notes above for earlier runs that were skipped)")
     if args.suggest_only:
         evaluate(runs, check_args, objective)
-        state = load_state(args.outdir, settings, args.objective)
+        state = load_state(args.outdir, settings, args.objective, check_args)
         report(runs, args.objective, *suggest(runs, args.suggest, args.tol, state), args)
         save_state(args.outdir, state)
         return
@@ -543,7 +546,7 @@ def main():
         if not any(r["ok"] for r in runs):
             sys.exit("no finished runs to compare")
         evaluate(runs, check_args, objective)
-        state = load_state(args.outdir, settings, args.objective)
+        state = load_state(args.outdir, settings, args.objective, check_args)
         sugg, best, converged = suggest(runs, args.suggest, args.tol, state)
         save_state(args.outdir, state)
         report(runs, args.objective, sugg, best, converged, args)
