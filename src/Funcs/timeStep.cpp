@@ -18,23 +18,23 @@ double maxRate(const Vec &d, const Vec &v) {
     }
     return m;
 }
-// Slope criterion: max |dx * dr / v| * 2/pi
-double maxSlopeRate(const Vec &dx, const Vec &v) {
+// Slope criterion: max |d(slope)/dt * dr / v| * 2/pi. The slopes kept by the code are the finite
+// differences rebuilt below (centralSlope/edgeSlope), so their rate of change is the same finite
+// difference applied to d. (The solved Hermite slopes are discarded every step; at the edge they jump
+// back to the boundary condition each time, which is not a change in time and pinned dt at dtmin.)
+double maxSlopeRate(const Vec &d, const Vec &v) {
     double m = 0.0;
-    const double *__restrict pd = dx.data(), *__restrict pv = v.data(), *__restrict r = aR.data();
-    #pragma omp simd reduction(max:m)
-    for (int im = 0; im < NMESHP - 1; ++im) {
-        double den = std::fabs(pv[im]);
-        den = (den <= 1.7e308) ? den : 1e-20;
-        den = (den > 1e-20) ? den : 1e-20;
-        double val = std::fabs(pd[im] * (r[im + 1] - r[im]) * dtnew / den) * (2.0 / pi) / dtnew;
-        val = (val <= 1.7e308) ? val : 0.0;
-        m = (val > m) ? val : m;
-    }
     const int e = NMESHP - 1;
-    double den = std::isfinite(v[e]) ? std::max(std::fabs(v[e]), 1e-20) : 1e-20;
-    double val = std::fabs(dx[e] * (aR[e] - aR[e - 1]) * dtnew / den) * (2.0 / pi) / dtnew;
-    return std::isfinite(val) ? std::max(m, val) : m;
+    auto add = [&](double slope, double dr, double den) {
+        den = std::isfinite(den) ? std::max(std::fabs(den), 1e-20) : 1e-20;
+        const double val = std::fabs(slope * dr / den) * (2.0 / pi);
+        if (std::isfinite(val) && val > m) m = val;
+    };
+    add((d[1] - d[0]) / (aR[1] - aR[0]), aR[1] - aR[0], v[0]);
+    for (int im = 1; im < e; ++im)
+        add((d[im + 1] - d[im - 1]) / (aR[im + 1] - aR[im - 1]), aR[im + 1] - aR[im], v[im]);
+    add((d[e] - d[e - 1]) / (aR[e] - aR[e - 1]), aR[e] - aR[e - 1], v[e]);
+    return m;
 }
 void centralSlope(Vec &xv, const Vec &v) {
     for (int im = 1; im < NMESHP - 1; ++im) xv[im] = (v[im + 1] - v[im - 1]) / (aR[im + 1] - aR[im - 1]);
@@ -122,29 +122,29 @@ void timeStep() {
             {&dnr_cn.dnHeIII, &nr.nHeIII}, {&dEr_cn.dEHeIII, &Er.EHeIII},
         };
         const std::pair<const Vec *, const Vec *> slopes[] = {
-            {&dnr_cn.dxne, &nr.ne}, {&dEr_cn.dxEe, &Er.Ee},
-            {&dnr_cn.dxnH, &nr.nH}, {&dEr_cn.dxEH, &Er.EH},
-            {&dnr_cn.dxnH2, &nr.nH2}, {&dEr_cn.dxEH2, &Er.EH2},
-            {&dnr_cn.dxnHi, &nr.nHi}, {&dEr_cn.dxEHi, &Er.EHi},
-            {&dnr_cn.dxnH2i, &nr.nH2i}, {&dEr_cn.dxEH2i, &Er.EH2i},
-            {&dnr_cn.dxnH3i, &nr.nH3i}, {&dEr_cn.dxEH3i, &Er.EH3i},
-            {&dnr_cn.dxnHeI, &nr.nHeI}, {&dEr_cn.dxEHeI, &Er.EHeI},
-            {&dnr_cn.dxnHeII, &nr.nHeII}, {&dEr_cn.dxEHeII, &Er.EHeII},
-            {&dnr_cn.dxnHeIII, &nr.nHeIII}, {&dEr_cn.dxEHeIII, &Er.EHeIII},
+            {&dnr_cn.dne, &nr.ne}, {&dEr_cn.dEe, &Er.Ee},
+            {&dnr_cn.dnH, &nr.nH}, {&dEr_cn.dEH, &Er.EH},
+            {&dnr_cn.dnH2, &nr.nH2}, {&dEr_cn.dEH2, &Er.EH2},
+            {&dnr_cn.dnHi, &nr.nHi}, {&dEr_cn.dEHi, &Er.EHi},
+            {&dnr_cn.dnH2i, &nr.nH2i}, {&dEr_cn.dEH2i, &Er.EH2i},
+            {&dnr_cn.dnH3i, &nr.nH3i}, {&dEr_cn.dEH3i, &Er.EH3i},
+            {&dnr_cn.dnHeI, &nr.nHeI}, {&dEr_cn.dEHeI, &Er.EHeI},
+            {&dnr_cn.dnHeII, &nr.nHeII}, {&dEr_cn.dEHeII, &Er.EHeII},
+            {&dnr_cn.dnHeIII, &nr.nHeIII}, {&dEr_cn.dEHeIII, &Er.EHeIII},
         };
         for (const auto &p : vals) drmax = std::max(drmax, maxRate(*p.first, *p.second));
         for (const auto &p : slopes) drmax4 = std::max(drmax4, maxSlopeRate(*p.first, *p.second));
         if (bimpur) {
             drmax = std::max(drmax, maxRate(dnr_cn.dnCI, nr.nCI));
-            drmax4 = std::max(drmax4, maxSlopeRate(dnr_cn.dxnCI, nr.nCI));
+            drmax4 = std::max(drmax4, maxSlopeRate(dnr_cn.dnCI, nr.nCI));
             drmax = std::max(drmax, maxRate(dnr_cn.dnCII, nr.nCII));
-            drmax4 = std::max(drmax4, maxSlopeRate(dnr_cn.dxnCII, nr.nCII));
+            drmax4 = std::max(drmax4, maxSlopeRate(dnr_cn.dnCII, nr.nCII));
             drmax = std::max(drmax, maxRate(dnr_cn.dnCIII, nr.nCIII));
-            drmax4 = std::max(drmax4, maxSlopeRate(dnr_cn.dxnCIII, nr.nCIII));
+            drmax4 = std::max(drmax4, maxSlopeRate(dnr_cn.dnCIII, nr.nCIII));
             drmax = std::max(drmax, maxRate(dnr_cn.dnCIV, nr.nCIV));
-            drmax4 = std::max(drmax4, maxSlopeRate(dnr_cn.dxnCIV, nr.nCIV));
+            drmax4 = std::max(drmax4, maxSlopeRate(dnr_cn.dnCIV, nr.nCIV));
             drmax = std::max(drmax, maxRate(dnr_cn.dnCV, nr.nCV));
-            drmax4 = std::max(drmax4, maxSlopeRate(dnr_cn.dxnCV, nr.nCV));
+            drmax4 = std::max(drmax4, maxSlopeRate(dnr_cn.dnCV, nr.nCV));
         }
         drmax4 = drmax4 / 2.0;
         if (dtnew > dtmin * tfact) {
