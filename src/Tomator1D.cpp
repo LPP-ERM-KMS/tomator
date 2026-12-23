@@ -12,12 +12,11 @@
 #include "Funcs/fileHandler.h"
 #include "Funcs/functions.h"
 #include "Funcs/timeStep.h"
-#include "Funcs/collisions.h"
+#include "Funcs/implicitCollisions.h"
 //#include "Vars/reactionrates.h"
 
 // Global variables
 #include "Vars/simparam.h"
-#include "Vars/species.h"
 
 using namespace std;
 
@@ -134,22 +133,9 @@ void simulationLoop(double tstartloop, ofstream *outFile, int timeSteps) { // ca
     while (tmain < tmainend) {
         tstartloop = omp_get_wtime();
 
-        for (const Species &s : species())
-            if (s.E)
-                for (int im = 0; im < NMESHP; ++im) (*s.T)[im] = (*s.E)[im] / (ENERGY_FACTOR * (*s.n)[im]);
-        dnr.zero();
-        dEr.zero();
-        colrate.zero();
-        colrateRF.zero();
-
         StepTimer[0] = omp_get_wtime();
-        if (bcoll) {
-            collisions(); // present in file collisions.cpp
-        }
-
-        for (const Species &s : species())
-            if (s.E)
-                for (double &source : *s.SE) source *= ENERGY_FACTOR;
+        if (bcoll && Nit % 20 == 0) collisionJacobian(); // changes slowly
+        collisionSources();
         StepTimer[1] = omp_get_wtime();
 
         if (bedge) {

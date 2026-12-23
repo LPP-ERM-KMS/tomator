@@ -1,4 +1,5 @@
 #include "timeStep.h"
+#include "implicitCollisions.h"
 #include "../Vars/species.h"
 
 namespace {
@@ -100,6 +101,7 @@ void timeStep() {
         }
 
         solverAb_x();
+        if (bcoll) implicitCollisions();
 
         // Fastest relative change of any density or energy, and of any slope
         drmax = 0.0; // global: drmaxold (top of loop) must see this value next iteration
