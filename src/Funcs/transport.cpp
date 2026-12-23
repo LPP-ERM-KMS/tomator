@@ -1,5 +1,6 @@
 #include <vector>
 #include "transport.h"
+#include "blockTri.h"
 
 void transpCoef() { // called in Tomator1D.cpp
     #ifdef debug
@@ -221,7 +222,7 @@ void transpCoef() { // called in Tomator1D.cpp
         }
     }
     // no convection if density is below the vacuum density
-    #pragma omp parallel for
+    #pragma omp parallel for if(NMESHP > 20000)
     for (int im = 0; im < NMESHP; ++im) {
         // Vion[im] = Vionh[im] * pow(1.0 + (nevac / nr.ne[im]), -0.66) * pow(1.0 + (nevac / bnion(im * 2)), -0.66); // switch of convection if density ne or nion is low
         Vion[im] = Vionh[im] * pow(1.0 + (nevac / nr.ne[im]), -0.66); // removed bnion as it is very low since transpcoeffs is now called only once
@@ -236,59 +237,7 @@ void transpCoef() { // called in Tomator1D.cpp
 
 void transportions(double tstep) { // called in solver.cpp within timeStep.cpp in Tomator1D.cpp
     
-#pragma omp parallel for collapse(2)
-    for (int i = 1; i < NMESHP - 1; ++i) { // row
-        for (int j = 0; j < NMESHP; ++j) { // column
-            if (i == j) {
-                Vs.coeffRef(2 * i, 2 * j) = VLfbva[i] * Vion[i - 1] + VLfbvb[i] * Vion[i] + VRfbvc[i] * Vion[i + 1] + VRfbvb[i] * Vion[i];
-                Vs.coeffRef(2 * i + 1, 2 * j) = dVLfbva[i] * Vion[i - 1] + dVLfbvb[i] * Vion[i] + dVRfbvc[i] * Vion[i + 1] + dVRfbvb[i] * Vion[i];
-                Vs.coeffRef(2 * i, 2 * j + 1) = VLdfbva[i] * Vion[i - 1] + VLdfbvb[i] * Vion[i] + VRdfbvc[i] * Vion[i + 1] + VRdfbvb[i] * Vion[i];
-                Vs.coeffRef(2 * i + 1, 2 * j + 1) = dVLdfbva[i] * Vion[i - 1] + dVLdfbvb[i] * Vion[i] + dVRdfbvc[i] * Vion[i + 1] + dVRdfbvb[i] * Vion[i];
-            } else if (j == i - 1) {
-                Vs.coeffRef(2 * i, 2 * j) = VLfava[i] * Vion[i - 1] + VLfavb[i] * Vion[i];
-                Vs.coeffRef(2 * i + 1, 2 * j) = dVLfava[i] * Vion[i - 1] + dVLfavb[i] * Vion[i];
-                Vs.coeffRef(2 * i, 2 * j + 1) = VLdfava[i] * Vion[i - 1] + VLdfavb[i] * Vion[i];
-                Vs.coeffRef(2 * i + 1, 2 * j + 1) = dVLdfava[i] * Vion[i - 1] + dVLdfavb[i] * Vion[i];
-            } else if (j == i + 1) {
-                Vs.coeffRef(2 * i, 2 * j) = VRfcvc[i] * Vion[i + 1] + VRfcvb[i] * Vion[i];
-                Vs.coeffRef(2 * i + 1, 2 * j) = dVRfcvc[i] * Vion[i + 1] + dVRfcvb[i] * Vion[i];
-                Vs.coeffRef(2 * i, 2 * j + 1) = VRdfcvc[i] * Vion[i + 1] + VRdfcvb[i] * Vion[i];
-                Vs.coeffRef(2 * i + 1, 2 * j + 1) = dVRdfcvc[i] * Vion[i + 1] + dVRdfcvb[i] * Vion[i];
-            }
-        }
-    }
-#pragma omp parallel for collapse(2)
-    for (int i = 0; i < 1; ++i) {     // row
-        for (int j = 0; j < 2; ++j) { // column
-            if (i == j) {
-                Vs.coeffRef(2 * i, 2 * j) = VRfbvc[i] * Vion[i + 1] + VRfbvb[i] * Vion[i];
-                Vs.coeffRef(2 * i + 1, 2 * j) = dVRfbvc[i] * Vion[i + 1] + dVRfbvb[i] * Vion[i];
-                Vs.coeffRef(2 * i, 2 * j + 1) = VRdfbvc[i] * Vion[i + 1] + VRdfbvb[i] * Vion[i];
-                Vs.coeffRef(2 * i + 1, 2 * j + 1) = dVRdfbvc[i] * Vion[i + 1] + dVRdfbvb[i] * Vion[i];
-            } else if (j == i + 1) {
-                Vs.coeffRef(2 * i, 2 * j) = VRfcvc[i] * Vion[i + 1] + VRfcvb[i] * Vion[i];
-                Vs.coeffRef(2 * i + 1, 2 * j) = dVRfcvc[i] * Vion[i + 1] + dVRfcvb[i] * Vion[i];
-                Vs.coeffRef(2 * i, 2 * j + 1) = VRdfcvc[i] * Vion[i + 1] + VRdfcvb[i] * Vion[i];
-                Vs.coeffRef(2 * i + 1, 2 * j + 1) = dVRdfcvc[i] * Vion[i + 1] + dVRdfcvb[i] * Vion[i];
-            }
-        }
-    }
-#pragma omp parallel for collapse(2)
-    for (int i = NMESHP - 1; i < NMESHP; ++i) {     // row
-        for (int j = NMESHP - 2; j < NMESHP; ++j) { // column
-            if (i == j) {
-                Vs.coeffRef(2 * i, 2 * j) = VLfbva[i] * Vion[i - 1] + VLfbvb[i] * Vion[i];
-                Vs.coeffRef(2 * i + 1, 2 * j) = dVLfbva[i] * Vion[i - 1] + dVLfbvb[i] * Vion[i];
-                Vs.coeffRef(2 * i, 2 * j + 1) = VLdfbva[i] * Vion[i - 1] + VLdfbvb[i] * Vion[i];
-                Vs.coeffRef(2 * i + 1, 2 * j + 1) = dVLdfbva[i] * Vion[i - 1] + dVLdfbvb[i] * Vion[i];
-            } else if (j == i - 1) {
-                Vs.coeffRef(2 * i, 2 * j) = VLfava[i] * Vion[i - 1] + VLfavb[i] * Vion[i];
-                Vs.coeffRef(2 * i + 1, 2 * j) = dVLfava[i] * Vion[i - 1] + dVLfavb[i] * Vion[i];
-                Vs.coeffRef(2 * i, 2 * j + 1) = VLdfava[i] * Vion[i - 1] + VLdfavb[i] * Vion[i];
-                Vs.coeffRef(2 * i + 1, 2 * j + 1) = dVLdfava[i] * Vion[i - 1] + dVLdfavb[i] * Vion[i];
-            }
-        }
-    }
+    
     // BCs ions
     if (1) {
 	if(fixBCs) {
@@ -432,34 +381,13 @@ void transportions(double tstep) { // called in solver.cpp within timeStep.cpp i
         }
     }
     if (btranspions) {
-        #pragma omp parallel sections
-        {
-            #pragma omp section
-            {
-                A = Ts - coef1 * Ds * tstep + coef1 * Vs * tstep;
-                bnion = (Ts)*bnion * coef2 - Ts * bnion1 * coef3 + coef1 * Ts * Snion * tstep; // - Es*Ssnion*tstep;
-
-                solver.compute(A);
-                x = solver.solveWithGuess(bnion, bnion);
-                bnion = x;
-            }
-            #pragma omp section
-            {
-                B = Ts - coef1 * gEd * Ds * tstep + coef1 * gEv * Vs * tstep;
-                bEion = (Ts)*bEion * coef2 - Ts * bEion1 * coef3 + coef1 * Ts * SEion * tstep; // - gEv*Es*SsEion*tstep; // piecewise linear source
-                solver2.compute(B);
-                x2 = solver2.solveWithGuess(bEion, bEion);
-                bEion = x2;
-            }
-            #pragma omp section
-            {
-                C = Ts - coef1 * gEd * Ds * tstep + coef1 * gEv * Vs * tstep;
-                bEelec = (Ts)*bEelec * coef2 - Ts * bEelec1 * coef3 + coef1 * Ss * SEelec * tstep; // - gEv*Es*SsEelec*tstep ;
-                solver3.compute(C);
-                x3 = solver3.solveWithGuess(bEelec, bEelec);
-                bEelec = x3;
-            }
-        }
+        // One factorisation serves all ion species (D and V do not depend on the species);
+        // ion and electron energy share the same matrix.
+        rhsBDF2(bnion, bnion1, Tb, Snion, tstep);
+        rhsBDF2(bEion, bEion1, Tb, SEion, tstep);
+        rhsBDF2(bEelec, bEelec1, Sb, SEelec, tstep);
+        luIonN.solve<1>({bnion.data()});
+        luIonE.solve<2>({bEion.data(), bEelec.data()});
     }
 
     // #pragma omp parallel for
@@ -563,113 +491,9 @@ void transpH(double tstep) { // called in solver.cpp within timeStep.cpp in Toma
     	cout << "DH2min = " << DminH2/1e4 << " [m2/s]; DH2max = " << DmaxH2/1e4 << endl;
     #endif
 
- #pragma omp parallel for collapse(2)
-    for (int i = 1; i < NMESHP - 1; ++i) { // row
-        for (int j = 0; j < NMESHP; ++j) { // column
-            if (i == j) {
-                DHs.coeffRef(2 * i, 2 * j) = DLfbba[i] * DH[i - 1] + DLfbbb[i] * DH[i] + DRfbbc[i] * DH[i + 1] + DRfbbb[i] * DH[i];
-                DHs.coeffRef(2 * i + 1, 2 * j) = dDLfbba[i] * DH[i - 1] + dDLfbbb[i] * DH[i] + dDRfbbc[i] * DH[i + 1] + dDRfbbb[i] * DH[i];
-                DHs.coeffRef(2 * i, 2 * j + 1) = DLdfbba[i] * DH[i - 1] + DLdfbbb[i] * DH[i] + DRdfbbc[i] * DH[i + 1] + DRdfbbb[i] * DH[i];
-                DHs.coeffRef(2 * i + 1, 2 * j + 1) = dDLdfbba[i] * DH[i - 1] + dDLdfbbb[i] * DH[i] + dDRdfbbc[i] * DH[i + 1] + dDRdfbbb[i] * DH[i];
-            } else if (j == i - 1) {
-                DHs.coeffRef(2 * i, 2 * j) = DLfaba[i] * DH[i - 1] + DLfabb[i] * DH[i];
-                DHs.coeffRef(2 * i + 1, 2 * j) = dDLfaba[i] * DH[i - 1] + dDLfabb[i] * DH[i];
-                DHs.coeffRef(2 * i, 2 * j + 1) = DLdfaba[i] * DH[i - 1] + DLdfabb[i] * DH[i];
-                DHs.coeffRef(2 * i + 1, 2 * j + 1) = dDLdfaba[i] * DH[i - 1] + dDLdfabb[i] * DH[i];
-            } else if (j == i + 1) {
-                DHs.coeffRef(2 * i, 2 * j) = DRfcbc[i] * DH[i + 1] + DRfcbb[i] * DH[i];
-                DHs.coeffRef(2 * i + 1, 2 * j) = dDRfcbc[i] * DH[i + 1] + dDRfcbb[i] * DH[i];
-                DHs.coeffRef(2 * i, 2 * j + 1) = DRdfcbc[i] * DH[i + 1] + DRdfcbb[i] * DH[i];
-                DHs.coeffRef(2 * i + 1, 2 * j + 1) = dDRdfcbc[i] * DH[i + 1] + dDRdfcbb[i] * DH[i];
-            }
-        }
-    }
-#pragma omp parallel for collapse(2)
-    for (int i = 0; i < 1; ++i) {     // row
-        for (int j = 0; j < 2; ++j) { // column
-            if (i == j) {
-                DHs.coeffRef(2 * i, 2 * j) = DRfbbc[i] * DH[i + 1] + DRfbbb[i] * DH[i];
-                DHs.coeffRef(2 * i + 1, 2 * j) = dDRfbbc[i] * DH[i + 1] + dDRfbbb[i] * DH[i];
-                DHs.coeffRef(2 * i, 2 * j + 1) = DRdfbbc[i] * DH[i + 1] + DRdfbbb[i] * DH[i];
-                DHs.coeffRef(2 * i + 1, 2 * j + 1) = dDRdfbbc[i] * DH[i + 1] + dDRdfbbb[i] * DH[i];
-            } else if (j == i + 1) {
-                DHs.coeffRef(2 * i, 2 * j) = DRfcbc[i] * DH[i + 1] + DRfcbb[i] * DH[i];
-                DHs.coeffRef(2 * i + 1, 2 * j) = dDRfcbc[i] * DH[i + 1] + dDRfcbb[i] * DH[i];
-                DHs.coeffRef(2 * i, 2 * j + 1) = DRdfcbc[i] * DH[i + 1] + DRdfcbb[i] * DH[i];
-                DHs.coeffRef(2 * i + 1, 2 * j + 1) = dDRdfcbc[i] * DH[i + 1] + dDRdfcbb[i] * DH[i];
-            }
-        }
-    }
-#pragma omp parallel for collapse(2)
-    for (int i = NMESHP - 1; i < NMESHP; ++i) {     // row
-        for (int j = NMESHP - 2; j < NMESHP; ++j) { // column
-            if (i == j) {
-                DHs.coeffRef(2 * i, 2 * j) = DLfbba[i] * DH[i - 1] + DLfbbb[i] * DH[i];
-                DHs.coeffRef(2 * i + 1, 2 * j) = dDLfbba[i] * DH[i - 1] + dDLfbbb[i] * DH[i];
-                DHs.coeffRef(2 * i, 2 * j + 1) = DLdfbba[i] * DH[i - 1] + DLdfbbb[i] * DH[i];
-                DHs.coeffRef(2 * i + 1, 2 * j + 1) = dDLdfbba[i] * DH[i - 1] + dDLdfbbb[i] * DH[i];
-            } else if (j == i - 1) {
-                DHs.coeffRef(2 * i, 2 * j) = DLfaba[i] * DH[i - 1] + DLfabb[i] * DH[i];
-                DHs.coeffRef(2 * i + 1, 2 * j) = dDLfaba[i] * DH[i - 1] + dDLfabb[i] * DH[i];
-                DHs.coeffRef(2 * i, 2 * j + 1) = DLdfaba[i] * DH[i - 1] + DLdfabb[i] * DH[i];
-                DHs.coeffRef(2 * i + 1, 2 * j + 1) = dDLdfaba[i] * DH[i - 1] + dDLdfabb[i] * DH[i];
-            }
-        }
-    }
+    assembleDiff(DHb, DH);
 
-#pragma omp parallel for collapse(2)
-    for (int i = 1; i < NMESHP - 1; ++i) { // row
-        for (int j = 0; j < NMESHP; ++j) { // column
-            if (i == j) {
-                DH2s.coeffRef(2 * i, 2 * j) = DLfbba[i] * DH2[i - 1] + DLfbbb[i] * DH2[i] + DRfbbc[i] * DH2[i + 1] + DRfbbb[i] * DH2[i];
-                DH2s.coeffRef(2 * i + 1, 2 * j) = dDLfbba[i] * DH2[i - 1] + dDLfbbb[i] * DH2[i] + dDRfbbc[i] * DH2[i + 1] + dDRfbbb[i] * DH2[i];
-                DH2s.coeffRef(2 * i, 2 * j + 1) = DLdfbba[i] * DH2[i - 1] + DLdfbbb[i] * DH2[i] + DRdfbbc[i] * DH2[i + 1] + DRdfbbb[i] * DH2[i];
-                DH2s.coeffRef(2 * i + 1, 2 * j + 1) = dDLdfbba[i] * DH2[i - 1] + dDLdfbbb[i] * DH2[i] + dDRdfbbc[i] * DH2[i + 1] + dDRdfbbb[i] * DH2[i];
-            } else if (j == i - 1) {
-                DH2s.coeffRef(2 * i, 2 * j) = DLfaba[i] * DH2[i - 1] + DLfabb[i] * DH2[i];
-                DH2s.coeffRef(2 * i + 1, 2 * j) = dDLfaba[i] * DH2[i - 1] + dDLfabb[i] * DH2[i];
-                DH2s.coeffRef(2 * i, 2 * j + 1) = DLdfaba[i] * DH2[i - 1] + DLdfabb[i] * DH2[i];
-                DH2s.coeffRef(2 * i + 1, 2 * j + 1) = dDLdfaba[i] * DH2[i - 1] + dDLdfabb[i] * DH2[i];
-            } else if (j == i + 1) {
-                DH2s.coeffRef(2 * i, 2 * j) = DRfcbc[i] * DH2[i + 1] + DRfcbb[i] * DH2[i];
-                DH2s.coeffRef(2 * i + 1, 2 * j) = dDRfcbc[i] * DH2[i + 1] + dDRfcbb[i] * DH2[i];
-                DH2s.coeffRef(2 * i, 2 * j + 1) = DRdfcbc[i] * DH2[i + 1] + DRdfcbb[i] * DH2[i];
-                DH2s.coeffRef(2 * i + 1, 2 * j + 1) = dDRdfcbc[i] * DH2[i + 1] + dDRdfcbb[i] * DH2[i];
-            }
-        }
-    }
-#pragma omp parallel for collapse(2)
-    for (int i = 0; i < 1; ++i) {     // row
-        for (int j = 0; j < 2; ++j) { // column
-            if (i == j) {
-                DH2s.coeffRef(2 * i, 2 * j) = DRfbbc[i] * DH2[i + 1] + DRfbbb[i] * DH2[i];
-                DH2s.coeffRef(2 * i + 1, 2 * j) = dDRfbbc[i] * DH2[i + 1] + dDRfbbb[i] * DH2[i];
-                DH2s.coeffRef(2 * i, 2 * j + 1) = DRdfbbc[i] * DH2[i + 1] + DRdfbbb[i] * DH2[i];
-                DH2s.coeffRef(2 * i + 1, 2 * j + 1) = dDRdfbbc[i] * DH2[i + 1] + dDRdfbbb[i] * DH2[i];
-            } else if (j == i + 1) {
-                DH2s.coeffRef(2 * i, 2 * j) = DRfcbc[i] * DH2[i + 1] + DRfcbb[i] * DH2[i];
-                DH2s.coeffRef(2 * i + 1, 2 * j) = dDRfcbc[i] * DH2[i + 1] + dDRfcbb[i] * DH2[i];
-                DH2s.coeffRef(2 * i, 2 * j + 1) = DRdfcbc[i] * DH2[i + 1] + DRdfcbb[i] * DH2[i];
-                DH2s.coeffRef(2 * i + 1, 2 * j + 1) = dDRdfcbc[i] * DH2[i + 1] + dDRdfcbb[i] * DH2[i];
-            }
-        }
-    }
-#pragma omp parallel for collapse(2)
-    for (int i = NMESHP - 1; i < NMESHP; ++i) {     // row
-        for (int j = NMESHP - 2; j < NMESHP; ++j) { // column
-            if (i == j) {
-                DH2s.coeffRef(2 * i, 2 * j) = DLfbba[i] * DH2[i - 1] + DLfbbb[i] * DH2[i];
-                DH2s.coeffRef(2 * i + 1, 2 * j) = dDLfbba[i] * DH2[i - 1] + dDLfbbb[i] * DH2[i];
-                DH2s.coeffRef(2 * i, 2 * j + 1) = DLdfbba[i] * DH2[i - 1] + DLdfbbb[i] * DH2[i];
-                DH2s.coeffRef(2 * i + 1, 2 * j + 1) = dDLdfbba[i] * DH2[i - 1] + dDLdfbbb[i] * DH2[i];
-            } else if (j == i - 1) {
-                DH2s.coeffRef(2 * i, 2 * j) = DLfaba[i] * DH2[i - 1] + DLfabb[i] * DH2[i];
-                DH2s.coeffRef(2 * i + 1, 2 * j) = dDLfaba[i] * DH2[i - 1] + dDLfabb[i] * DH2[i];
-                DH2s.coeffRef(2 * i, 2 * j + 1) = DLdfaba[i] * DH2[i - 1] + DLdfabb[i] * DH2[i];
-                DH2s.coeffRef(2 * i + 1, 2 * j + 1) = dDLdfaba[i] * DH2[i - 1] + dDLdfabb[i] * DH2[i];
-            }
-        }
-    }
+    assembleDiff(DH2b, DH2);
     // BCs neutrals, H
     // H Edge condition, diffusion
     vth = sqrt((kb * TH_array[0] * 11600.0) / ma) * 100.0;
@@ -871,45 +695,20 @@ void transpH(double tstep) { // called in solver.cpp within timeStep.cpp in Toma
 
     // solve
     if (btranspneut) {
-#pragma omp parallel sections
-        {
-#pragma omp section
-            {
-                A = Ts - coef1 * DHs * tstep; // SnH2  = -0.5*0.5*(SnHs*bnH);    SEH2  = -0.5*0.5*Ta0*3.0/2.0*(SnHs*bnH);
-                //        bnH = (Ts + 0.5*DHs*tstep)*bnH + Ss*SnH*tstep; // piecewise linear source
-                bnH = (Ts)*bnH * coef2 - Ts * bn1H * coef3 + coef1 * Ts * SnH * tstep;
-                solver.compute(A);
-                x = solver.solveWithGuess(bnH, bnH);
-                bnH = x; // SnH2 += -0.5*0.5*(SnHs*bnH);    SEH2 += -0.5*0.5*Ta0*3.0/2.0*(SnHs*bnH);
-            }
-#pragma omp section
-            {
-                B = Ts - coef1 * gEdn * DHs * tstep;
-                //        bEH = (Ts + 0.5*DHs*tstep)*bEH + Ss*SEH*tstep; // piecewise linear source
-                bEH = (Ts)*bEH * coef2 - Ts * bE1H * coef3 + coef1 * Ts * SEH * tstep;
-                solver2.compute(B);
-                x2 = solver2.solveWithGuess(bEH, bEH);
-                bEH = x2;
-            }
-#pragma omp section
-            {
-                C = Ts - coef1 * DH2s * tstep;
-                //        bnH2 = (Ts + 0.5*DH2s*tstep)*bnH2 + Ss*SnH2*tstep - Es*SsnH2*tstep; // piecewise linear source
-                bnH2 = (Ts)*bnH2 * coef2 - Ts * bn1H2 * coef3 + coef1 * Ts * SnH2 * tstep - coef1 * Es * SsnH2 * tstep;
-                solver3.compute(C);
-                x3 = solver3.solveWithGuess(bnH2, bnH2);
-                bnH2 = x3;
-            }
-#pragma omp section
-            {
-                D = Ts - coef1 * gEdn * DH2s * tstep;
-                //        bEH2 = (Ts + gEdn*0.5*DH2s*tstep)*bEH2 + Ss*SEH2*tstep - Es*SsEH2*tstep; // piecewise linear source
-                bEH2 = (Ts)*bEH2 * coef2 - Ts * bE1H2 * coef3 + coef1 * Ts * SEH2 * tstep - coef1 * Es * SsEH2 * tstep;
-                solver4.compute(D);
-                x4 = solver4.solveWithGuess(bEH2, bEH2);
-                bEH2 = x4;
-            }
-        }
+        static BlockTriLU lu;
+        lu.factor(Tb, &DHb, -coef1 * tstep, nullptr, 0.0);
+        rhsBDF2(bnH, bn1H, Tb, SnH, tstep);
+        lu.solve<1>({bnH.data()});
+        lu.factor(Tb, &DHb, -coef1 * gEdn * tstep, nullptr, 0.0);
+        rhsBDF2(bEH, bE1H, Tb, SEH, tstep);
+        lu.solve<1>({bEH.data()});
+        // SsnH2 and SsEH2 are zero (no surface source), so the Es term drops out
+        lu.factor(Tb, &DH2b, -coef1 * tstep, nullptr, 0.0);
+        rhsBDF2(bnH2, bn1H2, Tb, SnH2, tstep);
+        lu.solve<1>({bnH2.data()});
+        lu.factor(Tb, &DH2b, -coef1 * gEdn * tstep, nullptr, 0.0);
+        rhsBDF2(bEH2, bE1H2, Tb, SEH2, tstep);
+        lu.solve<1>({bEH2.data()});
     }
     // cout << "after:  " << 0.5*bnH(0+1) + 0.5*bnHi(0+1) + 1.0*bnH2i(0+1) + 1.5*bnH3i(0+1) << "   " << bnH2(0+1) << endl;
 
@@ -1013,59 +812,7 @@ void transpHe(double tstep) { // called in solver.cpp within timeStep.cpp in Tom
     	cout << "DHe_min = " << DminHe/1e4 << " [m2/s]; DHe_max =" << DmaxHe/1e4 << " [m2/s]" << endl;
     #endif
 
-#pragma omp parallel for collapse(2)
-    for (int i = 1; i < NMESHP - 1; ++i) { // row
-        for (int j = 0; j < NMESHP; ++j) { // column
-            if (i == j) {
-                Ds.coeffRef(2 * i, 2 * j) = DLfbba[i] * DHeI[i - 1] + DLfbbb[i] * DHeI[i] + DRfbbc[i] * DHeI[i + 1] + DRfbbb[i] * DHeI[i];
-                Ds.coeffRef(2 * i + 1, 2 * j) = dDLfbba[i] * DHeI[i - 1] + dDLfbbb[i] * DHeI[i] + dDRfbbc[i] * DHeI[i + 1] + dDRfbbb[i] * DHeI[i];
-                Ds.coeffRef(2 * i, 2 * j + 1) = DLdfbba[i] * DHeI[i - 1] + DLdfbbb[i] * DHeI[i] + DRdfbbc[i] * DHeI[i + 1] + DRdfbbb[i] * DHeI[i];
-                Ds.coeffRef(2 * i + 1, 2 * j + 1) = dDLdfbba[i] * DHeI[i - 1] + dDLdfbbb[i] * DHeI[i] + dDRdfbbc[i] * DHeI[i + 1] + dDRdfbbb[i] * DHeI[i];
-            } else if (j == i - 1) {
-                Ds.coeffRef(2 * i, 2 * j) = DLfaba[i] * DHeI[i - 1] + DLfabb[i] * DHeI[i];
-                Ds.coeffRef(2 * i + 1, 2 * j) = dDLfaba[i] * DHeI[i - 1] + dDLfabb[i] * DHeI[i];
-                Ds.coeffRef(2 * i, 2 * j + 1) = DLdfaba[i] * DHeI[i - 1] + DLdfabb[i] * DHeI[i];
-                Ds.coeffRef(2 * i + 1, 2 * j + 1) = dDLdfaba[i] * DHeI[i - 1] + dDLdfabb[i] * DHeI[i];
-            } else if (j == i + 1) {
-                Ds.coeffRef(2 * i, 2 * j) = DRfcbc[i] * DHeI[i + 1] + DRfcbb[i] * DHeI[i];
-                Ds.coeffRef(2 * i + 1, 2 * j) = dDRfcbc[i] * DHeI[i + 1] + dDRfcbb[i] * DHeI[i];
-                Ds.coeffRef(2 * i, 2 * j + 1) = DRdfcbc[i] * DHeI[i + 1] + DRdfcbb[i] * DHeI[i];
-                Ds.coeffRef(2 * i + 1, 2 * j + 1) = dDRdfcbc[i] * DHeI[i + 1] + dDRdfcbb[i] * DHeI[i];
-            }
-        }
-    }
-#pragma omp parallel for collapse(2)
-    for (int i = 0; i < 1; ++i) {     // row
-        for (int j = 0; j < 2; ++j) { // column
-            if (i == j) {
-                Ds.coeffRef(2 * i, 2 * j) = DRfbbc[i] * DHeI[i + 1] + DRfbbb[i] * DHeI[i];
-                Ds.coeffRef(2 * i + 1, 2 * j) = dDRfbbc[i] * DHeI[i + 1] + dDRfbbb[i] * DHeI[i];
-                Ds.coeffRef(2 * i, 2 * j + 1) = DRdfbbc[i] * DHeI[i + 1] + DRdfbbb[i] * DHeI[i];
-                Ds.coeffRef(2 * i + 1, 2 * j + 1) = dDRdfbbc[i] * DHeI[i + 1] + dDRdfbbb[i] * DHeI[i];
-            } else if (j == i + 1) {
-                Ds.coeffRef(2 * i, 2 * j) = DRfcbc[i] * DHeI[i + 1] + DRfcbb[i] * DHeI[i];
-                Ds.coeffRef(2 * i + 1, 2 * j) = dDRfcbc[i] * DHeI[i + 1] + dDRfcbb[i] * DHeI[i];
-                Ds.coeffRef(2 * i, 2 * j + 1) = DRdfcbc[i] * DHeI[i + 1] + DRdfcbb[i] * DHeI[i];
-                Ds.coeffRef(2 * i + 1, 2 * j + 1) = dDRdfcbc[i] * DHeI[i + 1] + dDRdfcbb[i] * DHeI[i];
-            }
-        }
-    }
-#pragma omp parallel for collapse(2)
-    for (int i = NMESHP - 1; i < NMESHP; ++i) {     // row
-        for (int j = NMESHP - 2; j < NMESHP; ++j) { // column
-            if (i == j) {
-                Ds.coeffRef(2 * i, 2 * j) = DLfbba[i] * DHeI[i - 1] + DLfbbb[i] * DHeI[i];
-                Ds.coeffRef(2 * i + 1, 2 * j) = dDLfbba[i] * DHeI[i - 1] + dDLfbbb[i] * DHeI[i];
-                Ds.coeffRef(2 * i, 2 * j + 1) = DLdfbba[i] * DHeI[i - 1] + DLdfbbb[i] * DHeI[i];
-                Ds.coeffRef(2 * i + 1, 2 * j + 1) = dDLdfbba[i] * DHeI[i - 1] + dDLdfbbb[i] * DHeI[i];
-            } else if (j == i - 1) {
-                Ds.coeffRef(2 * i, 2 * j) = DLfaba[i] * DHeI[i - 1] + DLfabb[i] * DHeI[i];
-                Ds.coeffRef(2 * i + 1, 2 * j) = dDLfaba[i] * DHeI[i - 1] + dDLfabb[i] * DHeI[i];
-                Ds.coeffRef(2 * i, 2 * j + 1) = DLdfaba[i] * DHeI[i - 1] + DLdfabb[i] * DHeI[i];
-                Ds.coeffRef(2 * i + 1, 2 * j + 1) = dDLdfaba[i] * DHeI[i - 1] + dDLdfabb[i] * DHeI[i];
-            }
-        }
-    }
+    assembleDiff(DHeb, DHeI);
 
     if (nHeI0 > bnHeI(0)) {
         bEHeI(0) += 3.0 / 2.0 * Ta0 * (nHeI0 - bnHeI(0));
@@ -1110,25 +857,14 @@ void transpHe(double tstep) { // called in solver.cpp within timeStep.cpp in Tom
     bn1HeI((NMESHP - 1) * 2 + 1) = (bn1HeI((NMESHP - 1) * 2) - bn1HeI((NMESHP - 2) * 2)) / (aR[NMESHP - 1] - aR[NMESHP - 2]);
 
     if (btranspneut) {
-#pragma omp parallel sections
-        {
-#pragma omp section
-            {
-                A = Ts - coef1 * Ds * tstep;
-                bnHeI = (Ts)*bnHeI * coef2 - Ts * bn1HeI * coef3 + coef1 * Ts * SnHeI * tstep - coef1 * Es * SsnHeI * tstep;
-                solver.compute(A);
-                x = solver.solveWithGuess(bnHeI, bnHeI);
-                bnHeI = x;
-            }
-#pragma omp section
-            {
-                B = Ts - coef1 * gEdn * Ds * tstep;
-                bEHeI = (Ts)*bEHeI * coef2 - Ts * bE1HeI * coef3 + coef1 * Ts * SEHeI * tstep - coef1 * Es * SsEHeI * tstep;
-                solver2.compute(B);
-                x2 = solver2.solveWithGuess(bEHeI, bEHeI);
-                bEHeI = x2;
-            }
-        }
+        static BlockTriLU lu;
+        // SsnHeI and SsEHeI are zero (no surface source), so the Es term drops out
+        lu.factor(Tb, &DHeb, -coef1 * tstep, nullptr, 0.0);
+        rhsBDF2(bnHeI, bn1HeI, Tb, SnHeI, tstep);
+        lu.solve<1>({bnHeI.data()});
+        lu.factor(Tb, &DHeb, -coef1 * gEdn * tstep, nullptr, 0.0);
+        rhsBDF2(bEHeI, bE1HeI, Tb, SEHeI, tstep);
+        lu.solve<1>({bEHeI.data()});
     }
 
     // #pragma omp parallel for
@@ -1204,59 +940,7 @@ void transpC(double tstep) { // called in solver.cpp within timeStep.cpp in Toma
                                                                          // DCI[id] = 1.0/3.0 * vth * a/2.0 ; // vth*a/2.0 ; // cm2/s
     }
 
-#pragma omp parallel for collapse(2)
-    for (int i = 1; i < NMESHP - 1; ++i) { // row
-        for (int j = 0; j < NMESHP; ++j) { // column
-            if (i == j) {
-                Ds.coeffRef(2 * i, 2 * j) = DLfbba[i] * DCI[i - 1] + DLfbbb[i] * DCI[i] + DRfbbc[i] * DCI[i + 1] + DRfbbb[i] * DCI[i];
-                Ds.coeffRef(2 * i + 1, 2 * j) = dDLfbba[i] * DCI[i - 1] + dDLfbbb[i] * DCI[i] + dDRfbbc[i] * DCI[i + 1] + dDRfbbb[i] * DCI[i];
-                Ds.coeffRef(2 * i, 2 * j + 1) = DLdfbba[i] * DCI[i - 1] + DLdfbbb[i] * DCI[i] + DRdfbbc[i] * DCI[i + 1] + DRdfbbb[i] * DCI[i];
-                Ds.coeffRef(2 * i + 1, 2 * j + 1) = dDLdfbba[i] * DCI[i - 1] + dDLdfbbb[i] * DCI[i] + dDRdfbbc[i] * DCI[i + 1] + dDRdfbbb[i] * DCI[i];
-            } else if (j == i - 1) {
-                Ds.coeffRef(2 * i, 2 * j) = DLfaba[i] * DCI[i - 1] + DLfabb[i] * DCI[i];
-                Ds.coeffRef(2 * i + 1, 2 * j) = dDLfaba[i] * DCI[i - 1] + dDLfabb[i] * DCI[i];
-                Ds.coeffRef(2 * i, 2 * j + 1) = DLdfaba[i] * DCI[i - 1] + DLdfabb[i] * DCI[i];
-                Ds.coeffRef(2 * i + 1, 2 * j + 1) = dDLdfaba[i] * DCI[i - 1] + dDLdfabb[i] * DCI[i];
-            } else if (j == i + 1) {
-                Ds.coeffRef(2 * i, 2 * j) = DRfcbc[i] * DCI[i + 1] + DRfcbb[i] * DCI[i];
-                Ds.coeffRef(2 * i + 1, 2 * j) = dDRfcbc[i] * DCI[i + 1] + dDRfcbb[i] * DCI[i];
-                Ds.coeffRef(2 * i, 2 * j + 1) = DRdfcbc[i] * DCI[i + 1] + DRdfcbb[i] * DCI[i];
-                Ds.coeffRef(2 * i + 1, 2 * j + 1) = dDRdfcbc[i] * DCI[i + 1] + dDRdfcbb[i] * DCI[i];
-            }
-        }
-    }
-#pragma omp parallel for collapse(2)
-    for (int i = 0; i < 1; ++i) {     // row
-        for (int j = 0; j < 2; ++j) { // column
-            if (i == j) {
-                Ds.coeffRef(2 * i, 2 * j) = DRfbbc[i] * DCI[i + 1] + DRfbbb[i] * DCI[i];
-                Ds.coeffRef(2 * i + 1, 2 * j) = dDRfbbc[i] * DCI[i + 1] + dDRfbbb[i] * DCI[i];
-                Ds.coeffRef(2 * i, 2 * j + 1) = DRdfbbc[i] * DCI[i + 1] + DRdfbbb[i] * DCI[i];
-                Ds.coeffRef(2 * i + 1, 2 * j + 1) = dDRdfbbc[i] * DCI[i + 1] + dDRdfbbb[i] * DCI[i];
-            } else if (j == i + 1) {
-                Ds.coeffRef(2 * i, 2 * j) = DRfcbc[i] * DCI[i + 1] + DRfcbb[i] * DCI[i];
-                Ds.coeffRef(2 * i + 1, 2 * j) = dDRfcbc[i] * DCI[i + 1] + dDRfcbb[i] * DCI[i];
-                Ds.coeffRef(2 * i, 2 * j + 1) = DRdfcbc[i] * DCI[i + 1] + DRdfcbb[i] * DCI[i];
-                Ds.coeffRef(2 * i + 1, 2 * j + 1) = dDRdfcbc[i] * DCI[i + 1] + dDRdfcbb[i] * DCI[i];
-            }
-        }
-    }
-#pragma omp parallel for collapse(2)
-    for (int i = NMESHP - 1; i < NMESHP; ++i) {     // row
-        for (int j = NMESHP - 2; j < NMESHP; ++j) { // column
-            if (i == j) {
-                Ds.coeffRef(2 * i, 2 * j) = DLfbba[i] * DCI[i - 1] + DLfbbb[i] * DCI[i];
-                Ds.coeffRef(2 * i + 1, 2 * j) = dDLfbba[i] * DCI[i - 1] + dDLfbbb[i] * DCI[i];
-                Ds.coeffRef(2 * i, 2 * j + 1) = DLdfbba[i] * DCI[i - 1] + DLdfbbb[i] * DCI[i];
-                Ds.coeffRef(2 * i + 1, 2 * j + 1) = dDLdfbba[i] * DCI[i - 1] + dDLdfbbb[i] * DCI[i];
-            } else if (j == i - 1) {
-                Ds.coeffRef(2 * i, 2 * j) = DLfaba[i] * DCI[i - 1] + DLfabb[i] * DCI[i];
-                Ds.coeffRef(2 * i + 1, 2 * j) = dDLfaba[i] * DCI[i - 1] + dDLfabb[i] * DCI[i];
-                Ds.coeffRef(2 * i, 2 * j + 1) = DLdfaba[i] * DCI[i - 1] + DLdfabb[i] * DCI[i];
-                Ds.coeffRef(2 * i + 1, 2 * j + 1) = dDLdfaba[i] * DCI[i - 1] + dDLdfabb[i] * DCI[i];
-            }
-        }
-    }
+    assembleDiff(DCb, DCI);
 
     // CII
     lambda = pow(DionHFS * (2.0 * pi * aR[0] / nlimiters) / (9.79e5 * sqrt(1.0 / 12.0 * Tr.Te[0]) * pow(1.0 + (nevac / nr.ne[0]), -0.66)), 0.5);
@@ -1313,11 +997,13 @@ void transpC(double tstep) { // called in solver.cpp within timeStep.cpp in Toma
     SsnCI((NMESHP - 1) * 2) += 1.0 * bnCV((NMESHP - 1) * 2) * VionLFS;
 
     if (btranspneut) {
-        A = Ts - coef1 * Ds * tstep;
-        //        bnCI = (Ts + 0.5*Ds*tstep)*bnCI + Ss*SnCI*tstep - Es*SsnCI*tstep; // piecewise linear source
-        bnCI = (Ts)*bnCI * coef2 - Ts * bn1CI * coef3 + coef1 * Ts * SnCI * tstep - coef1 * Es * SsnCI * tstep;
-        solver.compute(A);
-        x = solver.solveWithGuess(bnCI, bnCI);
-        bnCI = x;
+        static BlockTriLU lu;
+        static Eigen::VectorXd es;
+        es.resize(2 * NMESHP);
+        lu.factor(Tb, &DCb, -coef1 * tstep, nullptr, 0.0);
+        rhsBDF2(bnCI, bn1CI, Tb, SnCI, tstep);
+        Eb.mul(SsnCI.data(), es.data());
+        bnCI -= coef1 * tstep * es;
+        lu.solve<1>({bnCI.data()});
     }
 }

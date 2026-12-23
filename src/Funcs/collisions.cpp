@@ -1,22 +1,13 @@
 #include "collisions.h"
 
+static inline double pow15(double x) { return x * sqrt(x); } // x^(3/2)
+
 void collisions() {
 
-    double k = 0.0;
-    double knn = 0.0;
-    double L2 = 0.0;
 
-    #pragma omp parallel for
+    #pragma omp parallel for if(NMESHP > 20000)
     for (int im = 0; im < NMESHP; ++im) {
 
-        dnr.dne[im] = dnr.dnH[im] = dnr.dnH2[im] = dnr.dnHi[im] = dnr.dnH2i[im] = dnr.dnH3i[im] = 0.0;
-        dnr.dnHeI[im] = dnr.dnHeII[im] = dnr.dnHeIII[im] = 0.0;
-        dnr.dnCI[im] = dnr.dnCII[im] = dnr.dnCIII[im] = dnr.dnCIV[im] = dnr.dnCV[im] = 0.0;
-
-        dEr.dEe[im] = dEr.dEH[im] = dEr.dEH2[im] = dEr.dEHi[im] = dEr.dEH2i[im] = dEr.dEH3i[im] = 0.0;
-        dEr.dEHeI[im] = dEr.dEHeII[im] = dEr.dEHeIII[im] = 0.0;
-
-        colrateRF.nue[im] = colrateRF.nuHi[im] = colrateRF.nuH2i[im] = colrateRF.nuH3i[im] = colrateRF.nuHeII[im] = colrateRF.nuHeIII[im] = 0.0;
         if (Tr.Te[im] < 0.0) {
             Tr.Te[im] = 0.0;
             cout << "cor Te" << endl;
@@ -56,13 +47,16 @@ void collisions() {
         
     }
 
-    double ne, nH, nH2, nHi, nH2i, nH3i, nHeI, nHeII, nHeIII, nCI, nCII, nCIII, nCIV, nCV;
-    double Te, TH, TH2, THi, TH2i, TH3i, THeI, THeII, THeIII;
-    double dne, dnH, dnH2, dnHi, dnH2i, dnH3i, dnHeI, dnHeII, dnHeIII, dnCI, dnCII, dnCIII, dnCIV, dnCV;
-    double dEe, dEH, dEH2, dEHi, dEH2i, dEH3i, dEHeI, dEHeII, dEHeIII;
-    double nue, nuH, nuH2, nuHi, nuH2i, nuH3i, nuHeI, nuHeII, nuHeIII;
-
+    // Every mesh point is independent: all work variables live inside the loop
+    #pragma omp parallel for schedule(static)
     for (int im = 0; im < NMESHP; ++im) {
+        double k = 0.0, knn = 0.0, L2 = 0.0;
+        double ne, nH, nH2, nHi, nH2i, nH3i, nHeI, nHeII, nHeIII, nCI, nCII, nCIII, nCIV, nCV;
+        double Te, TH, TH2, THi, TH2i, TH3i, THeI, THeII, THeIII;
+        double dne, dnH, dnH2, dnHi, dnH2i, dnH3i, dnHeI, dnHeII, dnHeIII, dnCI, dnCII, dnCIII, dnCIV, dnCV;
+        double dEe, dEH, dEH2, dEHi, dEH2i, dEH3i, dEHeI, dEHeII, dEHeIII;
+        double nue, nuH, nuH2, nuHi, nuH2i, nuH3i, nuHeI, nuHeII, nuHeIII;
+
         k = 0.0;
 
         ne = nr.ne[im];
@@ -88,6 +82,16 @@ void collisions() {
         nCIII = nr.nCIII[im];
         nCIV = nr.nCIV[im];
         nCV = nr.nCV[im];
+
+        const double Tem15 = 1.0 / pow15(Te); // Te^-3/2
+        const double damp_nH = ndamp(nH);
+        const double damp_nH2 = ndamp(nH2);
+        const double damp_nHi = ndamp(nHi);
+        const double damp_nH2i = ndamp(nH2i);
+        const double damp_nH3i = ndamp(nH3i);
+        const double damp_nHeI = ndamp(nHeI);
+        const double damp_nHeII = ndamp(nHeII);
+        const double damp_nHeIII = ndamp(nHeIII);
 
         dne = 0.0;
         dEe = 0.0;
@@ -136,7 +140,7 @@ void collisions() {
                 cout << "nue 1 " << endl;
             }
             // 2.) Reaction 2.1.5-2.1.7 Ionization (H_ion)
-            k = 2.91e-8 * pow((13.6 / Te), 0.39) * exp(-13.6 / Te) / (0.232 + 13.6 / Te) * ndamp(nH);
+            k = 2.91e-8 * pow((13.6 / Te), 0.39) * exp(-13.6 / Te) / (0.232 + 13.6 / Te) * damp_nH;
             knn = k * ne * nH;
             dnH += -knn;
             dnHi += +knn;
@@ -149,7 +153,7 @@ void collisions() {
             nuH += +k * ne;
             nue += +k * nH; // if(nue < 0.0)     {cout << "nue 2 " << endl;}
             // 3 body recombination           [170.8160 = 4.0*3.14*13.6]
-            k = 1.4804e-25 * pow((170.8160 / Te), 1.5) * exp(13.6 / Te) * k * ndamp(nHi);
+            k = 1.4804e-25 * pow15(170.8160 / Te) * exp(13.6 / Te) * k * damp_nHi;
             knn = k * ne * ne * nHi;
             dnHi += -knn;
             dnH += +knn;
@@ -162,7 +166,7 @@ void collisions() {
             nuHi += +k * ne * ne;
             nue += +k * ne * nHi; // if(nue < 0.0)     {cout << "nue 3 " << endl;}
             // Reaction 2.1.8a Radiative recombination (H_rec)
-            k = 7.982e-11 / (sqrt(Te / 2.713e-4) * pow((1 + sqrt(Te / 2.713e-4)), (1.0 - 0.7480)) * pow((1 + sqrt(Te / 60.631)), (1.0 + 0.7480))) * ndamp(nHi);
+            k = 7.982e-11 / (sqrt(Te / 2.713e-4) * pow((1 + sqrt(Te / 2.713e-4)), (1.0 - 0.7480)) * pow((1 + sqrt(Te / 60.631)), (1.0 + 0.7480))) * damp_nHi;
             knn = k * ne * nHi;
             // k += 7.1e-20 * pow(Te/20,-15/3); // added 20/02/2014, estimated correction
             dnHi += -knn;
@@ -173,7 +177,7 @@ void collisions() {
             dEH += +knn * THi;
             // dEe    +=   - knn*Te/3.0; //CHECK diff with realTe
             dEe += -knn * Te * 0.667 * (3.0 / 2.0 + // 20220530 hydhel -. Te * (3/2 + dln(k)/dnl(Te)) which is approximately Te for Te<10
-                                        (log(k) - log(7.982e-11 / (sqrt(Te * 0.99 / 2.713e-4) * pow((1 + sqrt(Te * 0.99 / 2.713e-4)), (1.0 - 0.7480)) * pow((1 + sqrt(Te * 0.99 / 60.631)), (1.0 + 0.7480))) * ndamp(nHi))) / (log(Te) - log(0.99 * Te)));
+                                        (log(k) - log(7.982e-11 / (sqrt(Te * 0.99 / 2.713e-4) * pow((1 + sqrt(Te * 0.99 / 2.713e-4)), (1.0 - 0.7480)) * pow((1 + sqrt(Te * 0.99 / 60.631)), (1.0 + 0.7480))) * damp_nHi)) / (log(Te) - log(0.99 * Te)));
             nue += +k * nHi;
             if (nue < 0.0) {
                 cout << "nue 4 " << endl;
@@ -219,7 +223,7 @@ void collisions() {
                 nuH2 += +k * ne * sqrt((2 * me) / (me + (2.0 * mi))); // almost no change in momentum for H2
             }
             // Reaction 2.2.5-2.2.8 (H2_dis)
-            k = RRH2(DISS, ne, Te) * ndamp(nH2);
+            k = RRH2(DISS, ne, Te) * damp_nH2;
             knn = k * ne * nH2;
 
             dnH2 += -knn;
@@ -232,7 +236,7 @@ void collisions() {
             nuH2 += +k * ne;
             nue += +k * nH2;
             // Reaction 2.2.9 (H2_ion)
-            k = RRH2(IONI, ne, Te) * ndamp(nH2);
+            k = RRH2(IONI, ne, Te) * damp_nH2;
             knn = k * ne * nH2;
             dnH2 += -knn;
             dne += +knn;
@@ -245,7 +249,7 @@ void collisions() {
             nuH2 += +k * ne;
             nue += +k * nH2;
             // Reaction recombination (H2i_rec)
-            k = RRH2(RECO, ne, Te) * ndamp(nH2i);
+            k = RRH2(RECO, ne, Te) * damp_nH2i;
             knn = k * ne * nH2i;
 
             dnH2i += -knn;
@@ -260,7 +264,7 @@ void collisions() {
             nuH2i = nuH2i + k * ne;
             nue = nue + k * nH2i;
             // Reaction 2.2.10 (H2_dision)
-            k = RR(REAC2210, 0.0, Te) * ndamp(nH2); // ok 23/10/2009
+            k = RR(REAC2210, 0.0, Te) * damp_nH2; // ok 23/10/2009
             knn = k * ne * nH2;
 
             dnH2 += -knn;
@@ -285,7 +289,7 @@ void collisions() {
             //     dEH2i = dEH2i - k*ne*nH2i*TH2i;
             //     dEHi  = dEHi  + k*ne*nH2i*(TH2i+2*0.4); // ok 24/10/2009
             // Reaction 2.2.12 (k_H2i_dis)
-            k = RR(REAC2212, 0.0, Te) * ndamp(nH2i); // ok 23/10/2009
+            k = RR(REAC2212, 0.0, Te) * damp_nH2i; // ok 23/10/2009
             knn = k * ne * nH2i;
             dnH2i += -knn;
             dnHi += +knn;
@@ -299,7 +303,7 @@ void collisions() {
             nuH2i += +k * ne;
             nue += +k * nH2i;
             // Reaction 2.2.13 (k_H2i_disexc)
-            k = RR(REAC2213, 0.0, Te) * ndamp(nH2i); // CORRECTED 2013!!!
+            k = RR(REAC2213, 0.0, Te) * damp_nH2i; // CORRECTED 2013!!!
             knn = k * ne * nH2i;
             dnH2i += -knn;
             dnHi += +knn;
@@ -313,7 +317,7 @@ void collisions() {
             nuH2i += +k * ne;
             nue += +k * nH2i;
             // Reaction 2.2.14 (k_H2i_disrec)
-            k = RR(REAC2214, 0.0, Te) * ndamp(nH2i); // ok 23/10/2009
+            k = RR(REAC2214, 0.0, Te) * damp_nH2i; // ok 23/10/2009
             knn = k * ne * nH2i;
             dne += -knn;
             dnH2i += -knn;
@@ -322,14 +326,14 @@ void collisions() {
 
             // dEe    +=   - knn*Te/3.0;
             dEe += -knn * Te * 0.667 * (3.0 / 2.0 + // 20220603 hydhel -. based on H+ reco
-                                        (log(k) - log(RR(REAC2214, 0.0, 0.99 * Te) * ndamp(nH2i))) / (log(Te) - log(0.99 * Te)));
+                                        (log(k) - log(RR(REAC2214, 0.0, 0.99 * Te) * damp_nH2i)) / (log(Te) - log(0.99 * Te)));
             dEH2i += -knn * TH2i;
             dEH += +knn * TH2i;
 
             nuH2i = nuH2i + k * ne;
             nue = nue + k * nH2i;
             // Reaction 2.2.15 a and b (k_H3i_disrec)
-            k = RR(REAC2215, 0.0, Te) * ndamp(nH3i); // ok 23/10/2009
+            k = RR(REAC2215, 0.0, Te) * damp_nH3i; // ok 23/10/2009
             knn = k * ne * nH3i;
             dne += -knn;
             dnH3i += -knn;
@@ -337,7 +341,7 @@ void collisions() {
 
             // dEe    +=   - knn*Te/3.0;
             dEe += -knn * Te * 0.667 * (3.0 / 2.0 + // 20220603 hydhel -. based on H+ reco
-                                        (log(k) - log(RR(REAC2215, 0.0, 0.99 * Te) * ndamp(nH3i))) / (log(Te) - log(0.99 * Te)));
+                                        (log(k) - log(RR(REAC2215, 0.0, 0.99 * Te) * damp_nH3i)) / (log(Te) - log(0.99 * Te)));
             dEH3i += -knn * TH3i;
             dEH += +knn * (TH3i + Te / 3.0); // ok 24/10/2009
 
@@ -351,7 +355,7 @@ void collisions() {
 
             // dEe    +=   - knn*Te/3.0;
             dEe += -knn * Te * 0.667 * (3.0 / 2.0 + // 20220603 hydhel -. based on H+ reco
-                                        (log(k) - log(RR(REAC2215, 0.0, 0.99 * Te) * ndamp(nH3i))) / (log(Te) - log(0.99 * Te)));
+                                        (log(k) - log(RR(REAC2215, 0.0, 0.99 * Te) * damp_nH3i)) / (log(Te) - log(0.99 * Te)));
             dEH3i += -knn * TH3i;
             dEH2 += +knn * (TH3i + Te / 3.0) * 2.0 / 3.0;
             dEH += +knn * (TH3i + Te / 3.0) * 1.0 / 3.0;
@@ -359,7 +363,7 @@ void collisions() {
             nuH3i += +k * ne;
             nue += +k * nH3i;
             // Reaction 2.2.16 (k_H3i_dis)
-            k = RR(REAC2216, 0.0, Te) * ndamp(nH3i); // ok 23/10/2009
+            k = RR(REAC2216, 0.0, Te) * damp_nH3i; // ok 23/10/2009
             knn = k * ne * nH3i;
             dnH3i += -knn;
             dnH += +knn * 2.0;
@@ -381,7 +385,7 @@ void collisions() {
         if (bHe) {
             if (nHeI > 0.0) {
                 // Ionization HeI (2.3.9-2.3.12) (k_HeI_ion)
-                k = RRHe(IHE1, 1.0e11, Te) * ndamp(nHeI); // cout << "   " << k ;
+                k = RRHe(IHE1, 1.0e11, Te) * damp_nHeI; // cout << "   " << k ;
                 knn = k * ne * nHeI;
                 dnHeI += -knn;
                 dnHeII += +knn;
@@ -393,7 +397,7 @@ void collisions() {
                 nuHeI = nuHeI + k * ne;
                 nue = nue + k * nHeI;
                 // Ionization HeII (2.3.19) (k_HeII_ion)
-                k = RRHe(IHE2, 1.0e11, Te) * ndamp(nHeII); // cout << "   " << k ;
+                k = RRHe(IHE2, 1.0e11, Te) * damp_nHeII; // cout << "   " << k ;
                 knn = k * ne * nHeII;
                 // if (k<1.0e-20) {k=1.0e-20;}
                 dnHeII += -knn;
@@ -413,10 +417,10 @@ void collisions() {
 
 		  // new correction Anthony Piras 2025/03/21
                   // Based on SOLPS-ITER cooling rates (ADAS)
-                  double MTe[] = {1.0, 1.10000000000000, 1.20000000000000, 1.30000000000000, 1.40000000000000, 1.50000000000000, 1.60000000000000, 1.80000000000000, 1.90000000000000, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 15.0, 20.0, 25.0, 30.0, 40.0, 50.0, 70.0, 100.0, 200.0, 400.0, 600.0, 800.0, 1000.0};
-                  double MkHeI[] = {1.984999768100701e-21, 7.830301492706550e-21, 2.873864536275069e-20, 9.069880352562618e-20, 2.054501954928153e-19, 6.042770680912184e-19, 1.175721397793912e-18, 4.425157944950157e-18, 8.611389418838644e-18, 1.298915147023593e-17, 3.479388485970521e-16, 1.672105079422092e-15, 5.449208218367541e-15, 1.073672202663698e-14, 1.835856451483364e-14, 2.656284560319206e-14, 3.658624533759706e-14, 4.847243721543640e-14, 1.114995167681486e-13, 1.784238083376350e-13, 2.359742151261333e-13, 2.931127115669682e-13, 3.837425083558295e-13, 4.687381793070677e-13, 5.793279278464787e-13, 6.824744616682854e-13, 8.125717138145458e-13, 8.569270493201217e-13, 8.748341396129159e-13, 8.846837461834757e-13, 8.914663006219775e-13}; // MkHeI is the cooling rate due to processes starting from He0, units are [eV*m3/s]
+                  static const double MTe[] = {1.0, 1.10000000000000, 1.20000000000000, 1.30000000000000, 1.40000000000000, 1.50000000000000, 1.60000000000000, 1.80000000000000, 1.90000000000000, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 15.0, 20.0, 25.0, 30.0, 40.0, 50.0, 70.0, 100.0, 200.0, 400.0, 600.0, 800.0, 1000.0};
+                  static const double MkHeI[] = {1.984999768100701e-21, 7.830301492706550e-21, 2.873864536275069e-20, 9.069880352562618e-20, 2.054501954928153e-19, 6.042770680912184e-19, 1.175721397793912e-18, 4.425157944950157e-18, 8.611389418838644e-18, 1.298915147023593e-17, 3.479388485970521e-16, 1.672105079422092e-15, 5.449208218367541e-15, 1.073672202663698e-14, 1.835856451483364e-14, 2.656284560319206e-14, 3.658624533759706e-14, 4.847243721543640e-14, 1.114995167681486e-13, 1.784238083376350e-13, 2.359742151261333e-13, 2.931127115669682e-13, 3.837425083558295e-13, 4.687381793070677e-13, 5.793279278464787e-13, 6.824744616682854e-13, 8.125717138145458e-13, 8.569270493201217e-13, 8.748341396129159e-13, 8.846837461834757e-13, 8.914663006219775e-13}; // MkHeI is the cooling rate due to processes starting from He0, units are [eV*m3/s]
 
-                  double MkHeII[] = {1.057806689207504e-19, 1.109186764983655e-19, 1.158351540623689e-19, 1.205827364963467e-19, 1.251777567565165e-19, 1.295908890698588e-19, 1.339708714000346e-19, 1.427997515007597e-19, 1.478234259499439e-19, 1.530086843149849e-19, 1.170661212865412e-18, 1.735023579467549e-17, 1.526412262328358e-16, 5.448771293527139e-16, 1.422986059639174e-15, 2.706764281302123e-15, 4.741812019556716e-15, 7.709836703261552e-15, 2.857333292986805e-14, 5.693878244302156e-14, 8.292193026020404e-14, 1.110297886397282e-13, 1.546108925301941e-13, 1.982101620805143e-13, 2.528525815567847e-13, 3.057663970721758e-13, 3.793260164363811e-13, 4.064949819055127e-13, 4.072248670092556e-13, 3.990528169230037e-13, 3.896830021251033e-13}; // MkHeII is the cooling rate due to processes starting from He+, units are [eV*m3/s]
+                  static const double MkHeII[] = {1.057806689207504e-19, 1.109186764983655e-19, 1.158351540623689e-19, 1.205827364963467e-19, 1.251777567565165e-19, 1.295908890698588e-19, 1.339708714000346e-19, 1.427997515007597e-19, 1.478234259499439e-19, 1.530086843149849e-19, 1.170661212865412e-18, 1.735023579467549e-17, 1.526412262328358e-16, 5.448771293527139e-16, 1.422986059639174e-15, 2.706764281302123e-15, 4.741812019556716e-15, 7.709836703261552e-15, 2.857333292986805e-14, 5.693878244302156e-14, 8.292193026020404e-14, 1.110297886397282e-13, 1.546108925301941e-13, 1.982101620805143e-13, 2.528525815567847e-13, 3.057663970721758e-13, 3.793260164363811e-13, 4.064949819055127e-13, 4.072248670092556e-13, 3.990528169230037e-13, 3.896830021251033e-13}; // MkHeII is the cooling rate due to processes starting from He+, units are [eV*m3/s]
 
                   exp1 = interpolate1D(MTe, MkHeI, 31, Te);
                   exp1 = exp1*1.0e6; // conversion to eV*cm3/s
@@ -474,7 +478,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
 
                 }
                 // Recombination HeII (2.3.13) (k_HeII_rec)
-                k = RRHe(RHE2, 1.0e11, Te) * ndamp(nHeII); //  *  pow(1.0+1.0e1/nHeII+1.0e1/ne,-0.66) ; // cout << "   " << k ;//25/04/2017
+                k = RRHe(RHE2, 1.0e11, Te) * damp_nHeII; //  *  pow(1.0+1.0e1/nHeII+1.0e1/ne,-0.66) ; // cout << "   " << k ;//25/04/2017
                 knn = k * ne * nHeII;
                 dnHeI += +knn;  // cout << "   " << dnHeII ;
                 dnHeII += -knn; // cout << "   " << dnHeII ;
@@ -484,12 +488,12 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
                 dEHeII += -knn * THeII;
                 // dEe     +=    - knn*Te/3.0; // added 20/02/2014
                 dEe += -knn * Te * 0.667 * (3.0 / 2.0 + // 20220603 hydhel -. based on H+ reco
-                                            (log(k) - log(RRHe(RHE2, 1.0e11, 0.99 * Te) * ndamp(nHeII))) / (log(Te) - log(0.99 * Te)));
+                                            (log(k) - log(RRHe(RHE2, 1.0e11, 0.99 * Te) * damp_nHeII)) / (log(Te) - log(0.99 * Te)));
 
                 nuHeII = nuHeII + k * ne;
                 nue = nue + k * nHeII;
                 // Recombination HeIII (k_HeIII_rec)
-                k = RRHe(RHE3, 1.0e11, Te) * ndamp(nHeIII); //  *  pow(1.0+1.0e1/nHeIII+1.0e1/ne,-0.66) ; // cout << "   " << k << endl; //25/04/2017
+                k = RRHe(RHE3, 1.0e11, Te) * damp_nHeIII; //  *  pow(1.0+1.0e1/nHeIII+1.0e1/ne,-0.66) ; // cout << "   " << k << endl; //25/04/2017
                 knn = k * ne * nHeIII;
                 dnHeII += +knn; // cout << "   " << dnHeII ;
                 dnHeIII += -knn;
@@ -499,7 +503,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
                 dEHeIII += -knn * THeIII;
                 // dEe     +=    - knn*Te/3.0; // added 20/02/2014
                 dEe += -knn * Te * 0.667 * (3.0 / 2.0 + // 20220603 hydhel -. based on H+ reco
-                                            (log(k) - log(RRHe(RHE3, 1.0e11, 0.99 * Te) * ndamp(nHeIII))) / (log(Te) - log(0.99 * Te)));
+                                            (log(k) - log(RRHe(RHE3, 1.0e11, 0.99 * Te) * damp_nHeIII)) / (log(Te) - log(0.99 * Te)));
                 nuHeIII = nuHeIII + k * ne;
                 nue = nue + k * nHeIII;
                 if (nue < 0.0) {
@@ -516,7 +520,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
             // if p(6)==0  //&& t>4// Include cx reactions
             // Reaction 3.1.8-3.1.11 Charge exchange (k_HiH_cx)
             if ((THi + TH) / 2.0 > 0.1)
-                k = 7.829e-9 * pow((THi + TH) / 2.0, 0.41) * ndamp(nHi); // ok 17/02/2010
+                k = 7.829e-9 * pow((THi + TH) / 2.0, 0.41) * damp_nHi; // ok 17/02/2010
             else {
                 k = 0.0;
             }
@@ -528,7 +532,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
             nuHi = nuHi + k * nH;
             // Reaction 3.2.3 (k_HiH2_cx)
             // if p(8)==0 // Include molecular H2
-            k = RRion(REAC323, THi, TH2) * ndamp(nHi); // ok 23/10/2009
+            k = RRion(REAC323, THi, TH2) * damp_nHi; // ok 23/10/2009
             knn = k * nHi * nH2;
             dnHi += -knn;
             dnH2 += -knn;
@@ -544,7 +548,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
             nuHi = nuHi + k * nH2;
             // Reaction 4.3.1 (k_H2iH2_cx)
             // if p(8)==0 // Include molecular H2
-            k = RRion(REAC431, TH2i, TH2) * ndamp(nH2i); // ok 23/10/2009
+            k = RRion(REAC431, TH2i, TH2) * damp_nH2i; // ok 23/10/2009
             knn = k * nH2i * nH2;
             dEH2i += +knn * (TH2 - TH2i);
             dEH2 += +knn * (TH2i - TH2); // ok 24/10/2009
@@ -552,7 +556,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
             nuH2 = nuH2 + k * nH2i;
             nuH2i = nuH2i + k * nH2;
             // He+ + H(1s)  - > He + H+ ???? Reaction (k_HeIIH_cx)
-            k = RRCX(CXHe2H, THeII, TH) * ndamp(nHeII); //   *  pow(1.0+1.0e1/nHeII+1.0e1/nH,-0.66) ;
+            k = RRCX(CXHe2H, THeII, TH) * damp_nHeII; //   *  pow(1.0+1.0e1/nHeII+1.0e1/nH,-0.66) ;
             knn = k * nHeII * nH;
             dnHeII += -knn; // cout << "   " << dnHeII ;
             dnHeI += +knn;
@@ -567,7 +571,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
             nuH = nuH + k * nHeII;
             nuHeII = nuHeII + k * nH;
             // He+ + He  - > He + He+ Reaction (k_HeIIHeI_cx)
-            k = RRion(REAC531, THeII, THeI) * ndamp(nHeII);
+            k = RRion(REAC531, THeII, THeI) * damp_nHeII;
             knn = k * nHeII * nHeI;
             dEHeII += -knn * (THeII - THeI);
             dEHeI += +knn * (THeII - THeI);
@@ -575,7 +579,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
             nuHeII = nuHeII + k * nHeI;
             nuHeI = nuHeI + k * nHeII;
             // He++ + H(1s) - > He+ + H+ (k_HeIIIH_cx)
-            k = RRCX(CXHe3H, THeIII, TH) * ndamp(nHeIII); //    *  pow(1.0+1.0e1/nHeII+1.0e1/nH,-0.66) ;
+            k = RRCX(CXHe3H, THeIII, TH) * damp_nHeIII; //    *  pow(1.0+1.0e1/nHeII+1.0e1/nH,-0.66) ;
             knn = k * nHeIII * nH;
             dnHeIII += -knn;
             dnHeII += +knn; // cout << "   " << dnHeII ;
@@ -590,7 +594,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
             nuH = nuH + k * nHeIII;
             nuHeIII = nuHeIII + k * nH;
             // He++ + He(1s^2) . (He+)  + (He+)  (k_HeIIIHeI_cxa)
-            k = RRCX(CXHe3He1, THeIII, THeI) * ndamp(nHeIII); //   *  pow(1.0+1.0e1/nHeIII+1.0e1/nHeI,-0.66) ; // cout << "   " << k << endl;
+            k = RRCX(CXHe3He1, THeIII, THeI) * damp_nHeIII; //   *  pow(1.0+1.0e1/nHeIII+1.0e1/nHeI,-0.66) ; // cout << "   " << k << endl;
             knn = k * nHeIII * nHeI;
             dnHeIII += -knn;
             dnHeII += +knn; // cout << "   " << dnHeII ;
@@ -605,7 +609,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
             nuHeI = nuHeI + k * nHeIII;
             nuHeIII = nuHeIII + k * nHeI;
             // He++ + He . He  + He++   (k_HeIIIHeI_cxb)
-            k = RRion(REAC631, THeIII, THeI) * ndamp(nHeIII);
+            k = RRion(REAC631, THeIII, THeI) * damp_nHeIII;
             knn = k * nHeIII * nHeI;
             dEHeIII += -knn * (THeIII - THeI);
             dEHeI += +knn * (THeIII - THeI);
@@ -621,14 +625,14 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
         if (bion) {
             // if p(7)==0  // && t>8// Include other ion reactions
             // Reaction 3.1.1 (k_HiH_exca)
-            k = RRion(REAC311, THi, TH) * ndamp(nHi); // ok 23/10/2009
+            k = RRion(REAC311, THi, TH) * damp_nHi; // ok 23/10/2009
 
             dEHi += -k * nHi * nH * 10.2; // ok 24/10/2009
 
             nuH = nuH + k * nHi;
             nuHi = nuHi + k * nH;
             // Reaction 3.1.2 (k_HiH_excb)
-            k = RRion(REAC312, THi, TH) * ndamp(nHi); // ok 23/10/2009
+            k = RRion(REAC312, THi, TH) * damp_nHi; // ok 23/10/2009
 
             dEHi += -k * nHi * nH * 10.2; // ok 24/10/2009
 
@@ -638,7 +642,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
             // Reaction 3.2.1 // may be excluded: induces only a small correction in final
             // temperature, but causes huge troubles in breakdown phase of model, and
             // also in ramp down of the power
-            k = RRion(REAC321, THi, TH2) * ndamp(nHi);
+            k = RRion(REAC321, THi, TH2) * damp_nHi;
             if (ne < 1.0e9) {
                 k = sin(ne / 1.0e9) * k; // to avoid numerical troubles at breakdown phase
             }
@@ -647,14 +651,14 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
             nuH2 = nuH2 + k * nHi;
             nuHi = nuHi + k * nH2;
             // Reaction 3.2.2 (k_HiH2_excb)
-            k = RRion(REAC322, THi, TH2) * ndamp(nHi);
+            k = RRion(REAC322, THi, TH2) * damp_nHi;
 
             dEHi += -k * nHi * nH2 * 1.0;
 
             nuH2 = nuH2 + k * nHi;
             nuHi = nuHi + k * nH2;
             // Reaction 3.1.6 (k_HiH_ion)
-            k = RRion(REAC316, THi, TH) * ndamp(nHi); // check 2013
+            k = RRion(REAC316, THi, TH) * damp_nHi; // check 2013
             knn = k * nHi * nH;
             dnH += -knn;
             dnHi += +knn;
@@ -666,7 +670,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
             nuH = nuH + k * nHi;
             nuHi = nuHi + k * nH;
             // Reaction 3.3.2 (k_HiHeI_ion)
-            k = RRion(REAC332, THi, THeI) * ndamp(nHi); // check 2013
+            k = RRion(REAC332, THi, THeI) * damp_nHi; // check 2013
             knn = k * nHi * nHeI;
             dnHeI += -knn;
             dnHeII += +knn; // cout << "   " << dnHeII ;
@@ -679,7 +683,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
             nuHeI = nuHeI + k * nHi;
             nuHi = nuHi + k * nHeI;
             // Reaction 3.2.5
-            k = RRion(REAC325, THi, TH2) * ndamp(nHi); // 05/2016
+            k = RRion(REAC325, THi, TH2) * damp_nHi; // 05/2016
             knn = k * nHi * nH2;
             dne = dne + knn;
             dnH2 = dnH2 - knn;   //
@@ -692,7 +696,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
             nuHi = nuHi + k * nH2;
             nuH2 = nuH2 + k * nHi;
             // Reaction 3.2.6
-            k = RRion(REAC326, THi, TH2i) * ndamp(nHi) * ndamp(nH2i); // 05/2016
+            k = RRion(REAC326, THi, TH2i) * damp_nHi * damp_nH2i; // 05/2016
             knn = k * nHi * nH2i;
             dnH2i = dnH2i - knn;
             dnH = dnH + knn;
@@ -725,7 +729,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
             //     dEH2i = dEH2i + k*nH2i*nH2*(Te-15.4);
             // Reaction 4.3.3 (k_H2iH2_H3i)
             // if p(8)==0 // Include molecular H2
-            k = RRion(REAC433, TH2i, TH2) * ndamp(nH2i); // ok 23/10/2009
+            k = RRion(REAC433, TH2i, TH2) * damp_nH2i; // ok 23/10/2009
             knn = k * nH2i * nH2;
             dnH2i += -knn;
             dnH2 += -knn;
@@ -769,7 +773,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
             //     end
             // Reaction 5.2.3 (k_HeIIH2_cxdis)
             // if p(8)==0 // Include molecular H2
-            k = RRion(REAC523, THeII, TH2) * ndamp(nHeII); //   *  pow(1.0+1.0e1/nHeII+1.0e1/nH2,-0.66) ;;
+            k = RRion(REAC523, THeII, TH2) * damp_nHeII; //   *  pow(1.0+1.0e1/nHeII+1.0e1/nH2,-0.66) ;;
             knn = k * nHeII * nH2;
             dnHeII += -knn; // cout << "   " << dnHeII ; //<< endl;
             dnH2 += -knn;
@@ -816,7 +820,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
         if (belas) {
             // if p(9)==0 // && t>6 // Include elastic collisions
             // Hi + H
-            k = RRel(HiH, THi, TH) * ndamp(nHi);
+            k = RRel(HiH, THi, TH) * damp_nHi;
             L2 = 1.0;
             knn = k * nHi * nH;
             dEHi += -knn * L2 * (THi - TH);
@@ -824,7 +828,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
             nuHi = nuHi + k * nH;
             nuH = nuH + k * nHi;
             // H2i + H
-            k = RRel(H2iH, TH2i, TH) * ndamp(nH2i);
+            k = RRel(H2iH, TH2i, TH) * damp_nH2i;
             L2 = 4.0 * mi * (2.0 * mi) / pow(mi + (2.0 * mi), 2.0); // Langevin’s energy loss parameter
             knn = k * nH2i * nH;
             dEH2i += -knn * L2 * (TH2i - TH);
@@ -832,7 +836,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
             nuH2i = nuH2i + k * nH;
             nuH = nuH + k * nH2i;
             // H3i + H
-            k = RRel(H3iH, TH3i, TH) * ndamp(nH3i);
+            k = RRel(H3iH, TH3i, TH) * damp_nH3i;
             L2 = 4.0 * mi * (3.0 * mi) / pow(mi + (3.0 * mi), 2.0); // Langevin’s energy loss parameter
             knn = k * nH3i * nH;
             dEH3i += -knn * L2 * (TH3i - TH);
@@ -840,7 +844,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
             nuH3i = nuH3i + k * nH;
             nuH = nuH + k * nH3i;
             // HeII + H
-            k = RRel(HeIIH, THeII, TH) * ndamp(nHeII);
+            k = RRel(HeIIH, THeII, TH) * damp_nHeII;
             L2 = 4.0 * mi * (4.0 * mi) / pow(mi + (4.0 * mi), 2.0); // Langevin’s energy loss parameter
             knn = k * nHeII * nH;
             dEHeII += -knn * L2 * (THeII - TH);
@@ -848,7 +852,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
             nuHeII = nuHeII + k * nH;
             nuH = nuH + k * nHeII;
             // Hi + H2
-            k = RRel(HiH2, THi, TH2) * ndamp(nHi);
+            k = RRel(HiH2, THi, TH2) * damp_nHi;
             L2 = 4.0 * mi * (2.0 * mi) / pow(mi + (2.0 * mi), 2.0); // Langevin’s energy loss parameter
             knn = k * nHi * nH2;
             dEHi += -knn * L2 * (THi - TH2);
@@ -856,7 +860,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
             nuHi = nuHi + k * nH2;
             nuH2 = nuH2 + k * nHi;
             // H2i + H2
-            k = RRel(H2iH2, TH2i, TH2) * ndamp(nH2i);
+            k = RRel(H2iH2, TH2i, TH2) * damp_nH2i;
             L2 = 1.0; // Langevin’s energy loss parameter
             knn = k * nH2i * nH2;
             dEH2i += -knn * L2 * (TH2i - TH2);
@@ -864,7 +868,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
             nuH2i = nuH2i + k * nH2;
             nuH2 = nuH2 + k * nH2i;
             // H3i + H2
-            k = RRel(H3iH2, TH3i, TH2) * ndamp(nH3i);
+            k = RRel(H3iH2, TH3i, TH2) * damp_nH3i;
             L2 = 4.0 * (3.0 * mi) * (2.0 * mi) / pow((3.0 * mi) + (2.0 * mi), 2.0); // Langevin’s energy loss parameter
             knn = k * nH3i * nH2;
             dEH3i += -knn * L2 * (TH3i - TH2);
@@ -872,7 +876,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
             nuH3i = nuH3i + k * nH2;
             nuH2 = nuH2 + k * nH3i;
             // HeII + H2
-            k = RRel(HeIIH2, THeII, TH2) * ndamp(nHeII);
+            k = RRel(HeIIH2, THeII, TH2) * damp_nHeII;
             L2 = 4.0 * (4.0 * mi) * (2.0 * mi) / pow((4.0 * mi) + (2.0 * mi), 2.0); // Langevin’s energy loss parameter
             knn = k * nHeII * nH2;
             dEHeII += -knn * L2 * (THeII - TH2);
@@ -888,7 +892,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
             nuH = nuH + k * nHeI;
             nuHeI = nuHeI + k * nH;
             // Hi + HeI
-            k = RRel(HiHe, THi, THeI) * ndamp(nHi);
+            k = RRel(HiHe, THi, THeI) * damp_nHi;
             L2 = 4.0 * mi * (4.0 * mi) / pow(mi + (4.0 * mi), 2.0); // Langevin’s energy loss parameter
             knn = k * nHi * nHeI;
             dEHi += -knn * L2 * (THi - THeI);
@@ -896,7 +900,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
             nuHi = nuHi + k * nHeI;
             nuHeI = nuHeI + k * nHi;
             // HeII + HeI
-            k = RRel(HeIIHe, THeII, THeI) * ndamp(nHeII);
+            k = RRel(HeIIHe, THeII, THeI) * damp_nHeII;
             L2 = 1.0; // Langevin’s energy loss parameter
             knn = k * nHeII * nHeI;
             dEHeII += -knn * L2 * (THeII - THeI);
@@ -979,10 +983,11 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
             TTHeIII += 1.602e-12 * 0.01;
             // cout << "   " << im << "     Te = " << Te << ",  TTe= " << TTe/1.602e-12 <<endl;
             double qeCGS = 4.8032e-10; // esu
+            const double qe4 = pow(qeCGS, 4.0);
 
             if (ne >= 1.0e1) {
                 lambdaee = 23.5 - log(sqrt(ne) * pow(Te, -1.25)) - pow(1e-5 + pow(log(Te) - 2.0, 2.0) / 16.0, 0.5);
-                vee = 2.91e-6 * ne * lambdaee * pow(Te, -3.0 / 2.0);
+                vee = 2.91e-6 * ne * lambdaee * Tem15;
                 nue = nue + vee;
                 if (!bselfcol) {
                     colrateRF.nue[im] = -vee;
@@ -991,7 +996,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
                 // {   lambdaei = (24.0 - log( sqrt(ne) * pow(Te,-1.0)));  }
                 // else if (Te>=THi*Z1*me/mi/mu1)
                 // {
-                lambdaei = (23.0 - log(sqrt(ne) * Z1 * pow(Te, -3.0 / 2.0)));
+                lambdaei = (23.0 - log(sqrt(ne) * Z1 * Tem15));
                 // }
                 // else if (Te<THi*Z1*me/mi/mu1)
                 // {   lambdaei = (30.0 - log( sqrt(nHi) * pow(THi,-3.0/2.0) * pow(Z1,2.0) / mu1 ));	}
@@ -1000,7 +1005,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
                 } else if (lambdaei > 20.0) {
                     lambdaei = 20.0;
                 }
-                veHi = nHi * pow(qeCGS, 4.0) * 8.0 * sqrt(2.0 * pi) * lambdaei / (3.0 * mme * mmHi * pow(TTe / mme + TTHi / mmHi, 1.5));
+                veHi = nHi * qe4 * 8.0 * sqrt(2.0 * pi) * lambdaei / (3.0 * mme * mmHi * pow15(TTe / mme + TTHi / mmHi));
                 QeHi = (Te - THi) * veHi * ne; // 3/2 *
                 nue = nue + veHi;
                 if (veHi < 0.0) {
@@ -1012,7 +1017,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
                 // {   lambdaei = (24.0 - log( sqrt(ne) * pow(Te,-1.0)));  }
                 // else if (Te>=TH2i*Z2*me/mi/mu2)
                 // {
-                lambdaei = (23.0 - log(sqrt(ne) * Z2 * pow(Te, -3.0 / 2.0)));
+                lambdaei = (23.0 - log(sqrt(ne) * Z2 * Tem15));
                 // }
                 // else if (Te<TH2i*Z2*me/mi/mu2)
                 // {   lambdaei = (30.0 - log( sqrt(nH2i) * pow(TH2i,-3.0/2.0) * pow(Z2,2.0) / mu2 ));	}
@@ -1021,7 +1026,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
                 } else if (lambdaei > 20.0) {
                     lambdaei = 20.0;
                 }
-                veH2i = nH2i * pow(qeCGS, 4.0) * 8.0 * sqrt(2.0 * pi) * lambdaei / (3.0 * mme * mmH2i * pow(TTe / mme + TTH2i / mmH2i, 1.5));
+                veH2i = nH2i * qe4 * 8.0 * sqrt(2.0 * pi) * lambdaei / (3.0 * mme * mmH2i * pow15(TTe / mme + TTH2i / mmH2i));
                 QeH2i = (Te - TH2i) * veH2i * ne; // 3/2 *
                 nue = nue + veH2i;
                 nuH2i = nuH2i + veH2i;
@@ -1033,7 +1038,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
                 // {   lambdaei = (24.0 - log( sqrt(ne) * pow(Te,-1.0)));  }
                 // else if (Te>=TH3i*Z3*me/mi/mu3)
                 // {
-                lambdaei = (23.0 - log(sqrt(ne) * Z3 * pow(Te, -3.0 / 2.0)));
+                lambdaei = (23.0 - log(sqrt(ne) * Z3 * Tem15));
                 // }
                 // else if (Te<TH3i*Z3*me/mi/mu3)
                 // {   lambdaei = (30.0 - log( sqrt(nH3i) * pow(TH3i,-3.0/2.0) * pow(Z3,2.0) / mu3 ));	}
@@ -1042,7 +1047,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
                 } else if (lambdaei > 20.0) {
                     lambdaei = 20.0;
                 }
-                veH3i = nH3i * pow(qeCGS, 4.0) * 8.0 * sqrt(2.0 * pi) * lambdaei / (3.0 * mme * mmH3i * pow(TTe / mme + TTH3i / mmH3i, 1.5));
+                veH3i = nH3i * qe4 * 8.0 * sqrt(2.0 * pi) * lambdaei / (3.0 * mme * mmH3i * pow15(TTe / mme + TTH3i / mmH3i));
                 QeH3i = (Te - TH3i) * veH3i * ne; // 3/2 *
                 nue = nue + veH3i;
                 nuH3i = nuH3i + veH3i;
@@ -1054,7 +1059,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
                 // {   lambdaei = (24.0 - log( sqrt(ne) * pow(Te,-1.0)));  }
                 // else if (Te>=THeII*Z4*me/mi/mu4)
                 // {
-                lambdaei = (23.0 - log(sqrt(ne) * Z4 * pow(Te, -3.0 / 2.0)));
+                lambdaei = (23.0 - log(sqrt(ne) * Z4 * Tem15));
                 // }
                 // else if (Te<THeII*Z4*me/mi/mu4)
                 // {   lambdaei = (30.0 - log( sqrt(nHeII) * pow(THeII,-3.0/2.0) * pow(Z4,2.0) / mu4 ));	}
@@ -1063,7 +1068,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
                 } else if (lambdaei > 20.0) {
                     lambdaei = 20.0;
                 }
-                veHeII = nHeII * pow(qeCGS, 4.0) * 8.0 * sqrt(2.0 * pi) * lambdaei / (3.0 * mme * mmHe * pow(TTe / mme + TTHeII / mmHe, 1.5));
+                veHeII = nHeII * qe4 * 8.0 * sqrt(2.0 * pi) * lambdaei / (3.0 * mme * mmHe * pow15(TTe / mme + TTHeII / mmHe));
                 QeHeII = (Te - THeII) * veHeII * ne; // 3/2 *
                 nue = nue + veHeII;
                 nuHeII = nuHeII + veHeII;
@@ -1075,7 +1080,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
                 // {   lambdaei = (24.0 - log( sqrt(ne) * pow(Te,-1.0)));  }
                 // else if (Te>=THeIII*Z5*me/mi/mu5)
                 // {
-                lambdaei = (23.0 - log(sqrt(ne) * Z5 * pow(Te, -3.0 / 2.0)));
+                lambdaei = (23.0 - log(sqrt(ne) * Z5 * Tem15));
                 // }
                 // else if (Te<THeIII*Z5*me/mi/mu5)
                 // {   lambdaei = (30.0 - log( sqrt(nHeIII) * pow(THeIII,-3.0/2.0) * pow(Z5,2.0) / mu5 ));	}
@@ -1084,7 +1089,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
                 } else if (lambdaei > 20.0) {
                     lambdaei = 20.0;
                 }
-                veHeIII = nHeIII * pow(qeCGS, 4.0) * 4.0 * 8.0 * sqrt(2.0 * pi) * lambdaei / (3.0 * mme * mmHe * pow(TTe / mme + TTHeIII / mmHe, 1.5));
+                veHeIII = nHeIII * qe4 * 4.0 * 8.0 * sqrt(2.0 * pi) * lambdaei / (3.0 * mme * mmHe * pow15(TTe / mme + TTHeIII / mmHe));
                 QeHeIII = (Te - THeIII) * veHeIII * ne; // 3/2 *
                 nue = nue + veHeIII;
                 nuHeIII = nuHeIII + veHeIII;
@@ -1096,7 +1101,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
                 // {   lambdaei = (24.0 - log( sqrt(ne) * pow(Te,-1.0)));  }
                 // else if (Te>=1.0*1.0*me/mi/12.0)
                 // {
-                lambdaei = (23.0 - log(sqrt(ne) * 1.0 * pow(Te, -3.0 / 2.0)));
+                lambdaei = (23.0 - log(sqrt(ne) * 1.0 * Tem15));
                 // 	}
                 // else if (Te<1.0*1.0*me/mi/12.0)
                 // {   lambdaei = (30.0 - log( sqrt(nCII) * pow(1.0,-3.0/2.0) * pow(1.0,2.0) / 12.0 ));	}
@@ -1105,7 +1110,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
                 } else if (lambdaei > 20.0) {
                     lambdaei = 20.0;
                 }
-                veCII = nCII * pow(qeCGS, 4.0) * 8.0 * sqrt(2.0 * pi) * lambdaei / (3.0 * mme * mmC * pow(TTe / mme, 1.5));
+                veCII = nCII * qe4 * 8.0 * sqrt(2.0 * pi) * lambdaei / (3.0 * mme * mmC * pow15(TTe / mme));
                 QeCII = (Te - 1.0) * veCII * ne; // 3/2 *
                 nue = nue + veCII;
                 if (veCII < 0.0) {
@@ -1116,7 +1121,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
                 // {   lambdaei = (24.0 - log( sqrt(ne) * pow(Te,-1.0)));  }
                 // else if (Te>=1.0*2.0*me/mi/12.0)
                 // {
-                lambdaei = (23.0 - log(sqrt(ne) * 2.0 * pow(Te, -3.0 / 2.0)));
+                lambdaei = (23.0 - log(sqrt(ne) * 2.0 * Tem15));
                 // }
                 // else if (Te<1.0*2.0*me/mi/12.0)
                 // {   lambdaei = (30.0 - log( sqrt(nCIII) * pow(1.0,-3.0/2.0) * pow(2.0,2.0) / 12.0 ));	}
@@ -1125,7 +1130,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
                 } else if (lambdaei > 20.0) {
                     lambdaei = 20.0;
                 }
-                veCIII = nCIII * pow(qeCGS, 4.0) * 4.0 * 8.0 * sqrt(2.0 * pi) * lambdaei / (3.0 * mme * mmC * pow(TTe / mme, 1.5));
+                veCIII = nCIII * qe4 * 4.0 * 8.0 * sqrt(2.0 * pi) * lambdaei / (3.0 * mme * mmC * pow15(TTe / mme));
                 QeCIII = (Te - 1.0) * veCIII * ne; // 3/2 *
                 nue = nue + veCIII;
                 if (veCIII < 0.0) {
@@ -1136,7 +1141,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
                 // {   lambdaei = (24.0 - log( sqrt(ne) * pow(Te,-1.0)));  }
                 // else if (Te>=1.0*3.0*me/mi/12.0)
                 // {
-                lambdaei = (23.0 - log(sqrt(ne) * 3.0 * pow(Te, -3.0 / 2.0)));
+                lambdaei = (23.0 - log(sqrt(ne) * 3.0 * Tem15));
                 // }
                 // else if (Te<1.0*3.0*me/mi/12.0)
                 // {   lambdaei = (30.0 - log( sqrt(nCIV) * pow(1.0,-3.0/2.0) * pow(3.0,2.0) / 12.0 ));	}
@@ -1145,7 +1150,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
                 } else if (lambdaei > 20.0) {
                     lambdaei = 20.0;
                 }
-                veCIV = nCIV * pow(qeCGS, 4.0) * 4.0 * 8.0 * sqrt(2.0 * pi) * lambdaei / (3.0 * mme * mmC * pow(TTe / mme, 1.5));
+                veCIV = nCIV * qe4 * 4.0 * 8.0 * sqrt(2.0 * pi) * lambdaei / (3.0 * mme * mmC * pow15(TTe / mme));
                 QeCIV = (Te - 1.0) * veCIV * ne; // 3/2 *
                 nue = nue + veCIV;
                 if (veCIV < 0.0) {
@@ -1156,7 +1161,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
                 // {   lambdaei = (24.0 - log( sqrt(ne) * pow(Te,-1.0)));  }
                 // else if (Te>=1.0*4.0*me/mi/12.0)
                 // {
-                lambdaei = (23.0 - log(sqrt(ne) * 4.0 * pow(Te, -3.0 / 2.0)));
+                lambdaei = (23.0 - log(sqrt(ne) * 4.0 * Tem15));
                 // }
                 // else if (Te<1.0*4.0*me/mi/12.0)
                 // {   lambdaei = (30.0 - log( sqrt(nCV) * pow(1.0,-3.0/2.0) * pow(4.0,2.0) / 12.0 ));	}
@@ -1165,7 +1170,7 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
                 } else if (lambdaei > 20.0) {
                     lambdaei = 20.0;
                 }
-                veCV = nCV * pow(qeCGS, 4.0) * 4.0 * 8.0 * sqrt(2.0 * pi) * lambdaei / (3.0 * mme * mmC * pow(TTe / mme, 1.5));
+                veCV = nCV * qe4 * 4.0 * 8.0 * sqrt(2.0 * pi) * lambdaei / (3.0 * mme * mmC * pow15(TTe / mme));
                 QeCV = (Te - 1.0) * veCV * ne; // 3/2 *
                 nue = nue + veCV;
                 if (veCV < 0.0) {
@@ -1193,28 +1198,28 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
              cout << "QeCIII  " << QeCIII << endl;*/
 
             if ((nHi * nHi) != 0.0) {
-                lambda11 = 23.0 - log(Z1 * Z1 * (mu1 + mu1) / (mu1 * THi + mu1 * THi) * pow(pow(Z1, 2.0) * nHi / THi + pow(Z1, 2.0) * nHi / THi, 0.5));
-                v11 = nHi * pow(qeCGS, 4.0) * 8.0 * sqrt(2.0 * pi) * lambda11 / (3.0 * mmHi * mmHi * pow((TTHi / mmHi + TTHi / mmHi), 1.5));
+                lambda11 = 23.0 - log(Z1 * Z1 * (mu1 + mu1) / (mu1 * THi + mu1 * THi) * sqrt(Z1 * Z1 * nHi / THi + Z1 * Z1 * nHi / THi));
+                v11 = nHi * qe4 * 8.0 * sqrt(2.0 * pi) * lambda11 / (3.0 * mmHi * mmHi * pow15((TTHi / mmHi + TTHi / mmHi)));
                 nuHi = nuHi + v11;
             }
             if ((nH2i * nH2i) != 0.0) {
-                lambda11 = 23.0 - log(Z2 * Z2 * (mu2 + mu2) / (mu2 * TH2i + mu2 * TH2i) * pow(pow(Z2, 2.0) * nH2i / TH2i + pow(Z2, 2.0) * nH2i / TH2i, 0.5));
-                v22 = nH2i * pow(qeCGS, 4.0) * 8.0 * sqrt(2.0 * pi) * lambda11 / (3.0 * mmH2i * mmH2i * pow((TTH2i / mmH2i + TTH2i / mmH2i), 1.5));
+                lambda11 = 23.0 - log(Z2 * Z2 * (mu2 + mu2) / (mu2 * TH2i + mu2 * TH2i) * sqrt(Z2 * Z2 * nH2i / TH2i + Z2 * Z2 * nH2i / TH2i));
+                v22 = nH2i * qe4 * 8.0 * sqrt(2.0 * pi) * lambda11 / (3.0 * mmH2i * mmH2i * pow15((TTH2i / mmH2i + TTH2i / mmH2i)));
                 nuH2i = nuH2i + v22;
             }
             if ((nH3i * nH3i) != 0.0) {
-                lambda11 = 23.0 - log(Z3 * Z3 * (mu3 + mu3) / (mu3 * TH3i + mu3 * TH3i) * pow(pow(Z3, 2.0) * nH3i / TH3i + pow(Z3, 2.0) * nH3i / TH3i, 0.5));
-                v33 = nH3i * pow(qeCGS, 4.0) * 8.0 * sqrt(2.0 * pi) * lambda11 / (3.0 * mmH3i * mmH3i * pow((TTH3i / mmH3i + TTH3i / mmH3i), 1.5));
+                lambda11 = 23.0 - log(Z3 * Z3 * (mu3 + mu3) / (mu3 * TH3i + mu3 * TH3i) * sqrt(Z3 * Z3 * nH3i / TH3i + Z3 * Z3 * nH3i / TH3i));
+                v33 = nH3i * qe4 * 8.0 * sqrt(2.0 * pi) * lambda11 / (3.0 * mmH3i * mmH3i * pow15((TTH3i / mmH3i + TTH3i / mmH3i)));
                 nuH3i = nuH3i + v33;
             }
             if ((nHeII * nHeII) != 0.0) {
-                lambda11 = 23.0 - log(Z4 * Z4 * (mu4 + mu4) / (mu4 * THeII + mu4 * THeII) * pow(pow(Z4, 2.0) * nHeII / THeII + pow(Z4, 2.0) * nHeII / THeII, 0.5));
-                v44 = nHeII * pow(qeCGS, 4.0) * 8.0 * sqrt(2.0 * pi) * lambda11 / (3.0 * mmHe * mmHe * pow((TTHeII / mmHe + TTHeII / mmHe), 1.5));
+                lambda11 = 23.0 - log(Z4 * Z4 * (mu4 + mu4) / (mu4 * THeII + mu4 * THeII) * sqrt(Z4 * Z4 * nHeII / THeII + Z4 * Z4 * nHeII / THeII));
+                v44 = nHeII * qe4 * 8.0 * sqrt(2.0 * pi) * lambda11 / (3.0 * mmHe * mmHe * pow15((TTHeII / mmHe + TTHeII / mmHe)));
                 nuHeII = nuHeII + v44;
             }
             if ((nHeIII * nHeIII) != 0.0) {
-                lambda11 = 23.0 - log(Z5 * Z5 * (mu5 + mu5) / (mu5 * THeIII + mu5 * THeIII) * pow(pow(Z5, 2.0) * nHeIII / THeIII + pow(Z5, 2.0) * nHeIII / THeIII, 0.5));
-                v55 = nHeIII * pow(qeCGS, 4.0) * 8.0 * sqrt(2.0 * pi) * lambda11 / (3.0 * mmHe * mmHe * pow((TTHeIII / mmHe + TTHeIII / mmHe), 1.5));
+                lambda11 = 23.0 - log(Z5 * Z5 * (mu5 + mu5) / (mu5 * THeIII + mu5 * THeIII) * sqrt(Z5 * Z5 * nHeIII / THeIII + Z5 * Z5 * nHeIII / THeIII));
+                v55 = nHeIII * qe4 * 8.0 * sqrt(2.0 * pi) * lambda11 / (3.0 * mmHe * mmHe * pow15((TTHeIII / mmHe + TTHeIII / mmHe)));
                 nuHeIII = nuHeIII + v55;
             }
             if (!bselfcol) {
@@ -1226,8 +1231,8 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
             }
             //////
             if ((nHi * nH2i) != 0.0) {
-                lambda12 = 23.0 - log(Z1 * Z2 * (mu1 + mu2) / (mu1 * TH2i + mu2 * THi) * pow(pow(Z1, 2.0) * nHi / THi + pow(Z2, 2.0) * nH2i / TH2i, 0.5));
-                v12 = nH2i * pow(qeCGS, 4.0) * 8.0 * sqrt(2.0 * pi) * lambda12 / (3.0 * mmHi * mmH2i * pow((TTHi / mmHi + TTH2i / mmH2i), 1.5));
+                lambda12 = 23.0 - log(Z1 * Z2 * (mu1 + mu2) / (mu1 * TH2i + mu2 * THi) * sqrt(Z1 * Z1 * nHi / THi + Z2 * Z2 * nH2i / TH2i));
+                v12 = nH2i * qe4 * 8.0 * sqrt(2.0 * pi) * lambda12 / (3.0 * mmHi * mmH2i * pow15((TTHi / mmHi + TTH2i / mmH2i)));
                 Q12 = (THi - TH2i) * v12 * nHi; // 3/2 *
                 nuHi = nuHi + v12;
                 nuH2i = nuH2i + v12;
@@ -1236,8 +1241,8 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
             }
 
             if ((nHi * nH3i) != 0.0) {
-                lambda13 = 23.0 - log(Z1 * Z3 * (mu1 + mu3) / (mu1 * TH3i + mu3 * THi) * pow(pow(Z1, 2.0) * nHi / THi + pow(Z3, 2.0) * nH3i / TH3i, 0.5));
-                v13 = nH3i * pow(qeCGS, 4.0) * 8.0 * sqrt(2.0 * pi) * lambda13 / (3.0 * mmHi * mmH3i * pow((TTHi / mmHi + TTH3i / mmH3i), 1.5));
+                lambda13 = 23.0 - log(Z1 * Z3 * (mu1 + mu3) / (mu1 * TH3i + mu3 * THi) * sqrt(Z1 * Z1 * nHi / THi + Z3 * Z3 * nH3i / TH3i));
+                v13 = nH3i * qe4 * 8.0 * sqrt(2.0 * pi) * lambda13 / (3.0 * mmHi * mmH3i * pow15((TTHi / mmHi + TTH3i / mmH3i)));
                 Q13 = (THi - TH3i) * v13 * nHi; // 3/2 *
                 nuHi = nuHi + v13;
                 nuH3i = nuH3i + v13;
@@ -1246,8 +1251,8 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
             }
 
             if ((nHi * nHeII) != 0.0) {
-                lambda14 = 23.0 - log(Z1 * Z4 * (mu1 + mu4) / (mu1 * THeII + mu4 * THi) * pow(pow(Z1, 2.0) * nHi / THi + pow(Z4, 2.0) * nHeII / THeII, 0.5));
-                v14 = nHeII * pow(qeCGS, 4.0) * 8.0 * sqrt(2.0 * pi) * lambda14 / (3.0 * mmHi * mmHe * pow((TTHi / mmHi + TTHeII / mmHe), 1.5));
+                lambda14 = 23.0 - log(Z1 * Z4 * (mu1 + mu4) / (mu1 * THeII + mu4 * THi) * sqrt(Z1 * Z1 * nHi / THi + Z4 * Z4 * nHeII / THeII));
+                v14 = nHeII * qe4 * 8.0 * sqrt(2.0 * pi) * lambda14 / (3.0 * mmHi * mmHe * pow15((TTHi / mmHi + TTHeII / mmHe)));
                 Q14 = (THi - THeII) * v14 * nHi; // 3/2 *
                 nuHi = nuHi + v14;
                 nuHeII = nuHeII + v14;
@@ -1256,8 +1261,8 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
             }
 
             if ((nHi * nHeIII) != 0.0) {
-                lambda15 = 23.0 - log(Z1 * Z5 * (mu1 + mu5) / (mu1 * THeIII + mu5 * THi) * pow(pow(Z1, 2.0) * nHi / THi + pow(Z5, 2.0) * nHeIII / THeIII, 0.5));
-                v15 = nHeIII * pow(qeCGS, 4.0) * 4.0 * 8.0 * sqrt(2.0 * pi) * lambda15 / (3.0 * mmHi * mmHe * pow((TTHi / mmHi + TTHeIII / mmHe), 1.5));
+                lambda15 = 23.0 - log(Z1 * Z5 * (mu1 + mu5) / (mu1 * THeIII + mu5 * THi) * sqrt(Z1 * Z1 * nHi / THi + Z5 * Z5 * nHeIII / THeIII));
+                v15 = nHeIII * qe4 * 4.0 * 8.0 * sqrt(2.0 * pi) * lambda15 / (3.0 * mmHi * mmHe * pow15((TTHi / mmHi + TTHeIII / mmHe)));
                 Q15 = (THi - THeIII) * v15 * nHi; // 3/2 *
                 nuHi = nuHi + v15;
                 nuHeIII = nuHeIII + v15;
@@ -1266,8 +1271,8 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
             }
 
             if ((nH2i * nH3i) != 0.0) {
-                lambda23 = 23.0 - log(Z2 * Z3 * (mu2 + mu3) / (mu2 * TH3i + mu3 * TH2i) * pow(pow(Z2, 2.0) * nH2i / TH2i + pow(Z3, 2.0) * nH3i / TH3i, 0.5));
-                v23 = nH3i * pow(qeCGS, 4.0) * 8.0 * sqrt(2.0 * pi) * lambda23 / (3.0 * mmH2i * mmH3i * pow((TTH2i / mmH2i + TTH3i / mmH3i), 1.5));
+                lambda23 = 23.0 - log(Z2 * Z3 * (mu2 + mu3) / (mu2 * TH3i + mu3 * TH2i) * sqrt(Z2 * Z2 * nH2i / TH2i + Z3 * Z3 * nH3i / TH3i));
+                v23 = nH3i * qe4 * 8.0 * sqrt(2.0 * pi) * lambda23 / (3.0 * mmH2i * mmH3i * pow15((TTH2i / mmH2i + TTH3i / mmH3i)));
                 Q23 = (TH2i - TH3i) * v23 * nH2i; // 3/2 *
                 nuH2i = nuH2i + v23;
                 nuH3i = nuH3i + v23;
@@ -1276,8 +1281,8 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
             }
 
             if ((nH2i * nHeII) != 0.0) {
-                lambda24 = 23.0 - log(Z2 * Z4 * (mu2 + mu4) / (mu2 * THeII + mu4 * TH2i) * pow(pow(Z2, 2.0) * nH2i / TH2i + pow(Z4, 2.0) * nHeII / THeII, 0.5));
-                v24 = nHeII * pow(qeCGS, 4.0) * 8.0 * sqrt(2.0 * pi) * lambda24 / (3.0 * mmH2i * mmHe * pow((TTH2i / mmH2i + TTHeII / mmHe), 1.5));
+                lambda24 = 23.0 - log(Z2 * Z4 * (mu2 + mu4) / (mu2 * THeII + mu4 * TH2i) * sqrt(Z2 * Z2 * nH2i / TH2i + Z4 * Z4 * nHeII / THeII));
+                v24 = nHeII * qe4 * 8.0 * sqrt(2.0 * pi) * lambda24 / (3.0 * mmH2i * mmHe * pow15((TTH2i / mmH2i + TTHeII / mmHe)));
                 Q24 = (TH2i - THeII) * v24 * nH2i; // 3/2 *
                 nuH2i = nuH2i + v24;
                 nuHeII = nuHeII + v24;
@@ -1286,8 +1291,8 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
             }
 
             if ((nH2i * nHeIII) != 0.0) {
-                lambda25 = 23.0 - log(Z2 * Z5 * (mu2 + mu5) / (mu2 * THeIII + mu5 * TH2i) * pow(pow(Z2, 2.0) * nH2i / TH2i + pow(Z5, 2.0) * nHeIII / THeIII, 0.5));
-                v25 = nHeIII * pow(qeCGS, 4.0) * 4.0 * 8.0 * sqrt(2.0 * pi) * lambda25 / (3.0 * mmH2i * mmHe * pow((TTH2i / mmH2i + TTHeIII / mmHe), 1.5));
+                lambda25 = 23.0 - log(Z2 * Z5 * (mu2 + mu5) / (mu2 * THeIII + mu5 * TH2i) * sqrt(Z2 * Z2 * nH2i / TH2i + Z5 * Z5 * nHeIII / THeIII));
+                v25 = nHeIII * qe4 * 4.0 * 8.0 * sqrt(2.0 * pi) * lambda25 / (3.0 * mmH2i * mmHe * pow15((TTH2i / mmH2i + TTHeIII / mmHe)));
                 Q25 = (TH2i - THeIII) * v25 * nH2i; // 3/2 *
                 nuH2i = nuH2i + v25;
                 nuHeIII = nuHeIII + v25;
@@ -1296,8 +1301,8 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
             }
 
             if ((nH3i * nHeII) != 0.0) {
-                lambda34 = 23.0 - log(Z3 * Z4 * (mu3 + mu4) / (mu3 * THeII + mu4 * TH3i) * pow(pow(Z3, 2.0) * nH3i / TH3i + pow(Z4, 2.0) * nHeII / THeII, 0.5));
-                v34 = nHeII * pow(qeCGS, 4.0) * 8.0 * sqrt(2.0 * pi) * lambda34 / (3.0 * mmH3i * mmHe * pow((TTH3i / mmH3i + TTHeII / mmHe), 1.5));
+                lambda34 = 23.0 - log(Z3 * Z4 * (mu3 + mu4) / (mu3 * THeII + mu4 * TH3i) * sqrt(Z3 * Z3 * nH3i / TH3i + Z4 * Z4 * nHeII / THeII));
+                v34 = nHeII * qe4 * 8.0 * sqrt(2.0 * pi) * lambda34 / (3.0 * mmH3i * mmHe * pow15((TTH3i / mmH3i + TTHeII / mmHe)));
                 Q34 = (TH3i - THeII) * v34 * nH3i; // 3/2 *
                 nuH3i = nuH3i + v34;
                 nuHeII = nuHeII + v34;
@@ -1306,8 +1311,8 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
             }
 
             if ((nH3i * nHeIII) != 0.0) {
-                lambda35 = 23.0 - log(Z3 * Z5 * (mu3 + mu5) / (mu3 * THeIII + mu5 * TH3i) * pow(pow(Z3, 2.0) * nH3i / TH3i + pow(Z5, 2.0) * nHeIII / THeIII, 0.5));
-                v35 = nHeIII * pow(qeCGS, 4.0) * 4.0 * 8.0 * sqrt(2.0 * pi) * lambda35 / (3.0 * mmH3i * mmHe * pow((TTH3i / mmH3i + TTHeIII / mmHe), 1.5));
+                lambda35 = 23.0 - log(Z3 * Z5 * (mu3 + mu5) / (mu3 * THeIII + mu5 * TH3i) * sqrt(Z3 * Z3 * nH3i / TH3i + Z5 * Z5 * nHeIII / THeIII));
+                v35 = nHeIII * qe4 * 4.0 * 8.0 * sqrt(2.0 * pi) * lambda35 / (3.0 * mmH3i * mmHe * pow15((TTH3i / mmH3i + TTHeIII / mmHe)));
                 Q35 = (TH3i - THeIII) * v35 * nH3i; // 3/2 *
                 nuH3i = nuH3i + v35;
                 nuHeIII = nuHeIII + v35;
@@ -1316,8 +1321,8 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
             }
 
             if ((nHeII * nHeIII) != 0.0) {
-                lambda45 = 23.0 - log(Z4 * Z5 * (mu4 + mu5) / (mu4 * THeIII + mu5 * THeII) * pow(pow(Z4, 2.0) * nHeII / THeII + pow(Z5, 2.0) * nHeIII / THeIII, 0.5));
-                v45 = nHeIII * pow(qeCGS, 4.0) * 4.0 * 8.0 * sqrt(2.0 * pi) * lambda45 / (3.0 * mmHe * mmHe * pow((TTHeII / mmHe + TTHeIII / mmHe), 1.5));
+                lambda45 = 23.0 - log(Z4 * Z5 * (mu4 + mu5) / (mu4 * THeIII + mu5 * THeII) * sqrt(Z4 * Z4 * nHeII / THeII + Z5 * Z5 * nHeIII / THeIII));
+                v45 = nHeIII * qe4 * 4.0 * 8.0 * sqrt(2.0 * pi) * lambda45 / (3.0 * mmHe * mmHe * pow15((TTHeII / mmHe + TTHeIII / mmHe)));
                 Q45 = (THeII - THeIII) * v45 * nHeII; // 3/2 *
                 nuHeII = nuHeII + v45;
                 nuHeIII = nuHeIII + v45;
@@ -1355,11 +1360,11 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
             // Guard against negative impurity densities (no floor on carbon, see timeStep)
             const double nC1 = std::max(nCI, 0.0), nC2 = std::max(nCII, 0.0), nC3 = std::max(nCIII, 0.0),
                          nC4 = std::max(nCIV, 0.0), nC5 = std::max(nCV, 0.0);
-            static double exp1I = 0.0;
-            static double exp1II = 0.0;
-            static double exp2III = 0.0;
-            static double exp1IV = 0.0;
-            static double exp4V = 0.0;
+            double exp1I = 0.0;
+            double exp1II = 0.0;
+            double exp2III = 0.0;
+            double exp1IV = 0.0;
+            double exp4V = 0.0;
             //     if Tec<0.1
             //         Tec=0.1;
             //     end
@@ -1382,15 +1387,15 @@ exp3=( HeIIIa1*pow(Tx,HeIIIa2)+HeIIIa3*pow(Tx,HeIIIa4)+HeIIIa5*pow(Tx,HeIIIa6) )
 
             // Cooling rates given in IAEA
             // I fit 1
-            static double CIa1 = .6448E+03, CIa2 = .3824E-02, CIa3 = 1.1008, CIa4 = .3730, CIa5 = .2766, CIa6 = -.1836;
+            static const double CIa1 = .6448E+03, CIa2 = .3824E-02, CIa3 = 1.1008, CIa4 = .3730, CIa5 = .2766, CIa6 = -.1836;
             // II fit 1
-            static double CIIa1 = .4519E+03, CIIa2 = .6083E-01, CIIa3 = .7313, CIIa4 = .3943, CIIa5 = .4318, CIIa6 = -.4402E-01;
+            static const double CIIa1 = .4519E+03, CIIa2 = .6083E-01, CIIa3 = .7313, CIIa4 = .3943, CIIa5 = .4318, CIIa6 = -.4402E-01;
             // III fit 2
-            static double CIIIa1 = .4368E+03, CIIIa2 = .9100E-04, CIIIa3 = .16421, CIIIa4 = .2334E-01, CIIIa5 = -1.1336, CIIIa6 = 1.1203, CIIIa7 = .4493;
+            static const double CIIIa1 = .4368E+03, CIIIa2 = .9100E-04, CIIIa3 = .16421, CIIIa4 = .2334E-01, CIIIa5 = -1.1336, CIIIa6 = 1.1203, CIIIa7 = .4493;
             // IV fit 1
-            static double CIVa1 = .1738E+03, CIVa2 = .1640E-03, CIVa3 = 1.5417, CIVa4 = .3624, CIVa5 = .4363, CIVa6 = -.2909;
+            static const double CIVa1 = .1738E+03, CIVa2 = .1640E-03, CIVa3 = 1.5417, CIVa4 = .3624, CIVa5 = .4363, CIVa6 = -.2909;
             // V fit 4
-            static double CVa1 = .1173E+03, CVa2 = .2612, CVa3 = .9629, CVa4 = -.4263, CVa5 = .9247, CVa6 = .3279, CVa7 = .6987E-02, CVa8 = .2506;
+            static const double CVa1 = .1173E+03, CVa2 = .2612, CVa3 = .9629, CVa4 = -.4263, CVa5 = .9247, CVa6 = .3279, CVa7 = .6987E-02, CVa8 = .2506;
 
             exp1I = (CIa1 * exp(-CIa2 / pow(Tx, CIa3)) / (pow(Tx, CIa4) + CIa5 * pow(Tx, CIa6))) * 1.0e-33 * 1.0e6;                            // Wcm3
             exp1II = (CIIa1 * exp(-CIIa2 / pow(Tx, CIIa3)) / (pow(Tx, CIIa4) + CIIa5 * pow(Tx, CIIa6))) * 1.0e-33 * 1.0e6;                     // Wcm3

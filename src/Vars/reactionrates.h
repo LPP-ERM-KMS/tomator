@@ -104,12 +104,12 @@ struct ReactionData {
 //////////////////////////////////////////////////////////////////////////////////
 void extractData(ReactionData *reaction, FILE *texFile);
 void initReactionDataMap(const char *fileName);
-double kcalc(double Rfit[9], double T);
-double kcalc2d(double Rfit2d[9][9], double E, double T);
-int findindex(double arr[], int size, double val);
-double interpolate1D(double arrx[], double arrz[], int sizex, double valx);
+double kcalc(const double Rfit[9], double T);
+double kcalc2d(const double Rfit2d[9][9], double E, double T);
+int findindex(const double arr[], int size, double val);
+double interpolate1D(const double arrx[], const double arrz[], int sizex, double valx);
 template <int sizex, int sizey>
-double interpolate2D(double arrx[sizex], double arry[sizey], double arrz[sizey][sizex], double valx, double valy) {
+double interpolate2D(const double arrx[sizex], const double arry[sizey], const double arrz[sizey][sizex], double valx, double valy) {
     // 2D linear interpolation
     double zip0, zip1, zip;
     int indx, indy;

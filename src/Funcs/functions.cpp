@@ -394,7 +394,8 @@ void initializeSpecies() {
 }
 
 double ndamp(double dens) {
-    return pow(1.0 + nevac / dens, -0.66);
+    const double x = 1.0 + nevac / dens;
+    return x == 1.0 ? 1.0 : pow(x, -0.66);
 }
 
 void limiters() {

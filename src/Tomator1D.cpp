@@ -132,56 +132,30 @@ void simulationLoop(double tstartloop, ofstream *outFile, int timeSteps) { // ca
     while (tmain < tmainend) {
         tstartloop = omp_get_wtime();
 
-        #pragma omp parallel for
-        for (int im = 0; im < NMESHP; ++im) {
-            // if (im == cc)
-            //     cout << "BEFORE Te " << Tr.Te[im] << " Ee = " << Er.Ee[im] << endl;
-            Tr.Te[im] = Er.Ee[im] / (ENERGY_FACTOR * nr.ne[im]);
-            Tr.TH[im] = Er.EH[im] / (ENERGY_FACTOR * nr.nH[im]);
-            Tr.TH2[im] = Er.EH2[im] / (ENERGY_FACTOR * nr.nH2[im]);
-            Tr.THi[im] = Er.EHi[im] / (ENERGY_FACTOR * nr.nHi[im]);
-            Tr.TH2i[im] = Er.EH2i[im] / (ENERGY_FACTOR * nr.nH2i[im]);
-            Tr.TH3i[im] = Er.EH3i[im] / (ENERGY_FACTOR * nr.nH3i[im]);
-            Tr.THeI[im] = Er.EHeI[im] / (ENERGY_FACTOR * nr.nHeI[im]);
-            Tr.THeII[im] = Er.EHeII[im] / (ENERGY_FACTOR * nr.nHeII[im]);
-            Tr.THeIII[im] = Er.EHeIII[im] / (ENERGY_FACTOR * nr.nHeIII[im]);
-            // cout << im << " " << Tr.Te[im] << endl;
-            dnr.dne[im] = dnr.dnH[im] = dnr.dnH2[im] = dnr.dnHi[im] = dnr.dnH2i[im] = dnr.dnH3i[im] = 0.0;
-            dnr.dnHeI[im] = dnr.dnHeII[im] = dnr.dnHeIII[im] = 0.0;
-            dnr.dnCI[im] = dnr.dnCII[im] = dnr.dnCIII[im] = dnr.dnCIV[im] = dnr.dnCV[im] = 0.0;
-            dnr.dxne[im] = dnr.dxnH[im] = dnr.dxnH2[im] = dnr.dxnHi[im] = dnr.dxnH2i[im] = dnr.dxnH3i[im] = 0.0;
-            dnr.dxnHeI[im] = dnr.dxnHeII[im] = dnr.dxnHeIII[im] = 0.0;
-            dnr.dxnCI[im] = dnr.dxnCII[im] = dnr.dxnCIII[im] = dnr.dxnCIV[im] = dnr.dxnCV[im] = 0.0;
-
-            dEr.dEe[im] = dEr.dEH[im] = dEr.dEH2[im] = dEr.dEHi[im] = dEr.dEH2i[im] = dEr.dEH3i[im] = 0.0;
-            dEr.dEHeI[im] = dEr.dEHeII[im] = dEr.dEHeIII[im] = 0.0;
-            dEr.dxEe[im] = dEr.dxEH[im] = dEr.dxEH2[im] = dEr.dxEHi[im] = dEr.dxEH2i[im] = dEr.dxEH3i[im] = 0.0;
-            dEr.dxEHeI[im] = dEr.dxEHeII[im] = dEr.dxEHeIII[im] = 0.0;
-
-            colrate.nue[im] = colrate.nuH[im] = colrate.nuH2[im] = colrate.nuHi[im] = colrate.nuH2i[im] = colrate.nuH3i[im] = 0.0;
-            colrate.nuHeI[im] = colrate.nuHeII[im] = colrate.nuHeIII[im] = 0.0;
-
-            colrateRF.nue[im] = colrateRF.nuH[im] = colrateRF.nuH2[im] = colrateRF.nuHi[im] = colrateRF.nuH2i[im] = colrateRF.nuH3i[im] = 0.0;
-            colrateRF.nuHeI[im] = colrateRF.nuHeII[im] = colrateRF.nuHeIII[im] = 0.0;
-        }
+        auto temperature = [](std::vector<double> &T, const std::vector<double> &E, const std::vector<double> &n) {
+            for (int im = 0; im < NMESHP; ++im) T[im] = E[im] / (ENERGY_FACTOR * n[im]);
+        };
+        temperature(Tr.Te, Er.Ee, nr.ne);
+        temperature(Tr.TH, Er.EH, nr.nH);
+        temperature(Tr.TH2, Er.EH2, nr.nH2);
+        temperature(Tr.THi, Er.EHi, nr.nHi);
+        temperature(Tr.TH2i, Er.EH2i, nr.nH2i);
+        temperature(Tr.TH3i, Er.EH3i, nr.nH3i);
+        temperature(Tr.THeI, Er.EHeI, nr.nHeI);
+        temperature(Tr.THeII, Er.EHeII, nr.nHeII);
+        temperature(Tr.THeIII, Er.EHeIII, nr.nHeIII);
+        dnr.zero();
+        dEr.zero();
+        colrate.zero();
+        colrateRF.zero();
 
         StepTimer[0] = omp_get_wtime();
         if (bcoll) {
             collisions(); // present in file collisions.cpp
         }
 
-        #pragma omp parallel for
-        for (int im = 0; im < NMESHP; ++im) {
-            dEr.dEe[im] = ENERGY_FACTOR * dEr.dEe[im];
-            dEr.dEH[im] = ENERGY_FACTOR * dEr.dEH[im];
-            dEr.dEHi[im] = ENERGY_FACTOR * dEr.dEHi[im];
-            dEr.dEH2[im] = ENERGY_FACTOR * dEr.dEH2[im];
-            dEr.dEH2i[im] = ENERGY_FACTOR * dEr.dEH2i[im];
-            dEr.dEH3i[im] = ENERGY_FACTOR * dEr.dEH3i[im];
-            dEr.dEHeI[im] = ENERGY_FACTOR * dEr.dEHeI[im];
-            dEr.dEHeII[im] = ENERGY_FACTOR * dEr.dEHeII[im];
-            dEr.dEHeIII[im] = ENERGY_FACTOR * dEr.dEHeIII[im];
-        }
+        for (std::vector<double> *d : {&dEr.dEe, &dEr.dEH, &dEr.dEHi, &dEr.dEH2, &dEr.dEH2i, &dEr.dEH3i, &dEr.dEHeI, &dEr.dEHeII, &dEr.dEHeIII})
+            for (int im = 0; im < NMESHP; ++im) (*d)[im] *= ENERGY_FACTOR;
         StepTimer[1] = omp_get_wtime();
 
         if (bedge) {
@@ -317,7 +291,7 @@ void simulationLoop(double tstartloop, ofstream *outFile, int timeSteps) { // ca
                 ERF_save = Er;
             }
 
-            #pragma omp parallel for
+            #pragma omp parallel for if(NMESHP > 20000)
             for (int im = 0; im < NMESHP; ++im) {
                 if ((bkipt == true) && (bantlr == true)) // use antenna resistance
                 {
@@ -440,8 +414,8 @@ void simulationLoop(double tstartloop, ofstream *outFile, int timeSteps) { // ca
 
         }
 
-        nr1 = nr1bis;
-        Er1 = Er1bis;
+        std::swap(nr1, nr1bis);
+        std::swap(Er1, Er1bis);
 
         if (btendvar || baccurvar) {
 
