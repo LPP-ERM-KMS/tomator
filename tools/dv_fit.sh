@@ -14,6 +14,9 @@
 #               the template path. Use "" to skip it when giving a PROFILE.
 #     PROFILE   measured POS,T,N profile (default tools/profiles/11.44Mhz.csv)
 #   tools/dv_fit.sh --suggest-only [PROFILE]   only rank the finished runs and print suggestions
+#   Running it again continues the search with the suggested pairs. To run particular pairs
+#   (e.g. the "--points ..." line it prints) and nothing else:
+#     POINTS="3460,1240 3540,1410" ROUNDS=1 tools/dv_fit.sh
 #
 # Everything below can be overridden from the environment, e.g.
 #   ROUNDS=10 JOBS=2 WINDOW="90 100" tools/dv_fit.sh old_Res.csv
@@ -92,6 +95,7 @@ fi
 CHECK="--window $WINDOW --target '$PROFILE' --target-r-col $R_COL --target-r-offset $R_OFFSET --target-r-scale $R_SCALE --fit $FIT"
 EXTRA=()
 [[ -n "$SUGGEST_ONLY" ]] && EXTRA+=("$SUGGEST_ONLY")
+[[ -n "${POINTS:-}" ]] && { read -r -a pts <<< "$POINTS"; EXTRA+=(--points "${pts[@]}"); }   # extra D,V pairs
 [[ -n "${BINARY:-}" ]] && EXTRA+=(--binary "$BINARY")     # Tomator executable (default src/build/Tomator1D)
 # shellcheck disable=SC2086   (word splitting of the lists is intended)
 python3 "$TOOLS/dv_scan.py" --base "$BASE" --restart "$RESTART" --outdir "$OUTDIR" \

@@ -12,6 +12,11 @@ meshpoint, scaled so that the total (e + ion) deposition sums to Power.
 Usage:  python 2D1DTOMAS.py [--workdir /tmp] [--R0 0.78] [--Ra 0.26] [--maxh 0.003] [--maxn 0] [--refinements 0]
 (Tomator's coupledBTOMASIC passes --workdir, --R0 and --Ra.)
 
+--reduction chooses how the 2D power becomes the 1D eP, HP in PowerDeposition.csv:
+  midplane  (default) the cut at z = 0
+  height    summed over the full height at each R: a Tomator cell is a full-height ring
+(Tomator passes general_ic.rf_ic_reduction.)
+
 --compare-height also writes <workdir>/PowerDeposition_compare.csv: the midplane cut above
 next to the power summed over the full height at each R (what a Tomator cell, a full-height
 ring, contains). PowerDeposition.csv, the file Tomator reads, is not changed by it.
@@ -49,6 +54,8 @@ ap.add_argument("--mapping", choices=["isotropic", "slab"], default="isotropic",
 ap.add_argument("--ngauss-n", type=int, default=4)   # gaussians for ne
 ap.add_argument("--ngauss-t", type=int, default=5)   # gaussians for Te / Ti
 ap.add_argument("--ngauss-gas", type=int, default=3)  # gaussians for nH / nH2
+ap.add_argument("--reduction", choices=["midplane", "height"], default="midplane",
+                help="2D power to 1D: cut at z = 0, or summed over the full height at each R")
 ap.add_argument("--compare-height", action="store_true",
                 help="also write PowerDeposition_compare.csv: midplane cut vs power summed over the height")
 args = ap.parse_args()
@@ -363,12 +370,18 @@ def height_sum(cfs, the_mesh, rho_grid, half_height, dz, chunk=50000):
     return [np.maximum(total * rho_grid, 0) for total in sums], height
 
 
-def write_comparison(rho_grid, eP_mid, HP_mid):
-    """Midplane cut vs height-summed power, both in W per Tomator cell with the same total."""
-    path = os.path.join(args.workdir, "PowerDeposition_compare.csv")
+def height_power(rho_grid):
+    """Height-summed electron and ion power (W per Tomator cell, total = Power) and the plasma height."""
     (tot, e_h, H_h), height = height_sum([power_cf(), power_cf(TOMASe.eps), power_cf(TOMASi.eps)],
                                          mesh, rho_grid, Ra, MAXH / 2)
-    e_h, H_h = e_h * Power / tot.sum(), H_h * Power / tot.sum()
+    if not tot.sum() > 0:
+        raise ValueError("no power found in the plasma")
+    return e_h * Power / tot.sum(), H_h * Power / tot.sum(), height
+
+
+def write_comparison(rho_grid, eP_mid, HP_mid, e_h, H_h, height):
+    """Midplane cut vs height-summed power, both in W per Tomator cell with the same total."""
+    path = os.path.join(args.workdir, "PowerDeposition_compare.csv")
     with open(path, "w", newline="") as fh:
         wr = csv.writer(fh)
         wr.writerow(["R_cm", "eP_midplane", "HP_midplane", "eP_height", "HP_height", "plasma_height_cm"])
@@ -392,6 +405,11 @@ with Timer("Power deposition"):
     eP = line_cut(power_cf(TOMASe.eps), rho_out) * scale
     HP = line_cut(power_cf(TOMASi.eps), rho_out) * scale
 
+eP_mid, HP_mid = eP, HP
+if args.reduction == "height":                       # no fallback: an error here must stop the run
+    with Timer("Height-summed power"):
+        eP, HP, plasma_height = height_power(rho_out)
+
 with open(CSV_OUT, "w", newline="") as fh:
     wr = csv.writer(fh, delimiter=",")
     wr.writerow(["eP", "HP"])
@@ -400,7 +418,11 @@ with open(CSV_OUT, "w", newline="") as fh:
 if args.compare_height:
     try:                                             # a diagnostic: never stop a Tomator run for it
         with Timer("Height-summed comparison"):
-            write_comparison(rho_out, eP, HP)
+            if args.reduction != "height":
+                e_h, H_h, plasma_height = height_power(rho_out)
+            else:
+                e_h, H_h = eP, HP
+            write_comparison(rho_out, eP_mid, HP_mid, e_h, H_h, plasma_height)
     except Exception as e:
         logger.exception("height-summed comparison failed")
         print(f"[Warning]: height-summed comparison failed: {type(e).__name__}: {e}")

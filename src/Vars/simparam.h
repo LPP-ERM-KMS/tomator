@@ -123,6 +123,7 @@ extern double rf_maxh;
 extern int rf_refinements;
 extern int rf_keep_every;
 extern std::string rf_ic_solver;
+extern std::string rf_ic_reduction;
 extern std::string ec_polarisation;
 extern double ec_maxh;
 extern double HtoHD; // only for the KIPT RF module, not functional anymore at the moment

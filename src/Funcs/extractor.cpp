@@ -523,6 +523,10 @@ int extract_general_ic(const char *json) {
         print_yellow("[Warning]: Parameter \"rf_ic_solver\" not found on \"ich\", using \"2D\" \n");
         returnv = -1;
     }
+    if (!extract_string_value(json_object, "rf_ic_reduction", rf_ic_reduction)) {
+        print_yellow("[Warning]: Parameter \"rf_ic_reduction\" not found on \"ich\", using \"midplane\" \n");
+        returnv = -1;
+    }
     if (!extract_integer_value(json_object, "rf_keep_every", &rf_keep_every)) {
         print_yellow("[Warning]: Parameter \"rf_keep_every\" not found on \"ich\", using 0 (no copies kept) \n");
         returnv = -1;

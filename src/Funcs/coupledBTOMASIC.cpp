@@ -199,7 +199,11 @@ void bTOMASIC_func(const double &freq) {
         runPyRFplasma("TOMASIC (1D)", "1DTOMASIC.py", extra.str(), freq);
     }
     else if (rf_ic_solver == "2D") {
-        extra << "--maxh " << rf_maxh << " --refinements " << rf_refinements;
+        if (rf_ic_reduction != "midplane" && rf_ic_reduction != "height") {
+            rfTag = "TOMASIC (2D)";
+            tomasicFail("unknown rf_ic_reduction \"" + rf_ic_reduction + "\" (use \"midplane\" or \"height\")");
+        }
+        extra << "--maxh " << rf_maxh << " --refinements " << rf_refinements << " --reduction " << rf_ic_reduction;
         runPyRFplasma("TOMASIC (2D)", "2D1DTOMAS.py", extra.str(), freq);
     }
     else {

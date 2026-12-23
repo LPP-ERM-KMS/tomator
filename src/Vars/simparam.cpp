@@ -66,6 +66,7 @@ double alphalaw = 0.002; // else use alphalaw
 double rf_maxh = 0.003;     // 2D IC solver (2D1DTOMAS.py): base mesh size in m
 int rf_refinements = 2;     // 2D IC solver: adaptive refinement passes around the X-mode resonance
 std::string rf_ic_solver = "2D"; // bTOMASIC: "2D" (2D1DTOMAS.py) or "1D" (1DTOMASIC.py)
+std::string rf_ic_reduction = "midplane"; // 2D IC solver to 1D: "midplane" (cut at z = 0) or "height" (summed over z)
 std::string ec_polarisation = "X"; // bTOMASEC_ARTHUR: launched polarisation, "X" or "O"
 double ec_maxh = 0.0008;     // bTOMASEC_ARTHUR: element size away from the layers (m)
 int rf_keep_every = 0;      // keep a copy of every N-th RF result (PowerDeposition_<call>_t<tmain>.csv); 0 = off
