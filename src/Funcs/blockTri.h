@@ -19,6 +19,8 @@ struct BlockTri {
     }
     void fromSparse(const Eigen::SparseMatrix<double, Eigen::RowMajor> &M);
     void mul(const double *__restrict x, double *__restrict y) const; // y = M x
+    // Impose slope = in*value at the first and slope = out*value at the last point
+    void fixWallSlope(double in, double out);
 };
 BlockTri combine(double a, const BlockTri &A, double b, const BlockTri &B); // a*A + b*B
 

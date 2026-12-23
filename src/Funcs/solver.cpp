@@ -10,6 +10,7 @@ struct Wall {
 };
 
 // One BDF2 step of dy/dt = K y + S for a profile y with slope xy; y1, xy1 are the previous step.
+// The wall condition is applied to the new y, so it does not limit the time step.
 // Only the values are returned: timeStep() rebuilds the slopes from them.
 static Vec advance(const Vec &y, const Vec &xy, const Vec &y1, const Vec &xy1, const Vec &S, BlockTri K,
                    const Wall *wall = nullptr, const BlockTri &sourceMatrix = Tb) {
@@ -24,6 +25,7 @@ static Vec advance(const Vec &y, const Vec &xy, const Vec &y1, const Vec &xy1, c
     if (wall) {
         old[1] = wall->in * old[0];
         old[n - 1] = wall->out * old[n - 2];
+        K.fixWallSlope(wall->in, wall->out);
     }
     Tb.mul(old.data(), rhs.data());
     sourceMatrix.mul(source.data(), Msource.data());

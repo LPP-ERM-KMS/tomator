@@ -33,6 +33,20 @@ void BlockTri::mul(const double *__restrict x, double *__restrict y) const {
     }
 }
 
+// The slope column of the wall point is folded into its value column
+void BlockTri::fixWallSlope(double in, double out) {
+    auto fold = [](double *block, double slope) {
+        for (int r = 0; r < 4; r += 2) {
+            block[r] += slope * block[r + 1];
+            block[r + 1] = 0.0;
+        }
+    };
+    fold(&d[0], in);
+    fold(&l[4], in);
+    fold(&d[4 * (n - 1)], out);
+    fold(&u[4 * (n - 2)], out);
+}
+
 BlockTri combine(double a, const BlockTri &A, double b, const BlockTri &B) {
     BlockTri C = A;
     for (int q = 0; q < 4 * C.n; ++q) {
