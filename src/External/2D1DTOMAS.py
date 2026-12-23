@@ -11,6 +11,10 @@ meshpoint, scaled so that the total (e + ion) deposition sums to Power.
 
 Usage:  python 2D1DTOMAS.py [--workdir /tmp] [--R0 0.78] [--Ra 0.26] [--maxh 0.003] [--maxn 0] [--refinements 0]
 (Tomator's coupledBTOMASIC passes --workdir, --R0 and --Ra.)
+
+--compare-height also writes <workdir>/PowerDeposition_compare.csv: the midplane cut above
+next to the power summed over the full height at each R (what a Tomator cell, a full-height
+ring, contains). PowerDeposition.csv, the file Tomator reads, is not changed by it.
 """
 import argparse
 import csv
@@ -45,6 +49,8 @@ ap.add_argument("--mapping", choices=["isotropic", "slab"], default="isotropic",
 ap.add_argument("--ngauss-n", type=int, default=4)   # gaussians for ne
 ap.add_argument("--ngauss-t", type=int, default=5)   # gaussians for Te / Ti
 ap.add_argument("--ngauss-gas", type=int, default=3)  # gaussians for nH / nH2
+ap.add_argument("--compare-height", action="store_true",
+                help="also write PowerDeposition_compare.csv: midplane cut vs power summed over the height")
 args = ap.parse_args()
 
 MAXH = args.maxh
@@ -329,6 +335,56 @@ def line_cut(cf, rho_grid, z=0.0):
     return np.maximum(out, 0)
 
 
+def height_sum(cfs, the_mesh, rho_grid, half_height, dz, chunk=50000):
+    """
+    For every R in rho_grid: R * integral of cf dz over the plasma at that R (proportional to
+    the power in a full toroidal ring of fixed width). Points in copper or outside the vessel
+    are not in the mesh and count as zero. Returns ([one array per cf], plasma height per R).
+    """
+    nz = int(np.ceil(2 * half_height / dz))
+    dz = 2 * half_height / nz
+    zs = -half_height + dz * (np.arange(nz) + 0.5)              # midpoint rule
+    nr = len(rho_grid)
+    RR, ZZ = np.tile(rho_grid, nz), np.repeat(zs, nr)
+    cell = np.tile(np.arange(nr), nz)
+    sums, height = [np.zeros(nr) for _ in cfs], np.zeros(nr)
+    for i in range(0, RR.size, chunk):
+        pts = the_mesh(RR[i:i + chunk], ZZ[i:i + chunk])
+        ok = np.asarray(pts["nr"]).ravel() >= 0                 # element number, -1: not in the mesh
+        if not ok.any():
+            continue
+        pts, c = pts.ravel()[ok], cell[i:i + chunk][ok]
+        height += np.bincount(c, minlength=nr) * dz
+        for total, cf in zip(sums, cfs):
+            v = np.asarray(cf(pts)).reshape(c.size, -1)[:, 0].real
+            if not np.all(np.isfinite(v)):
+                raise ValueError("non-finite power density")
+            total += np.bincount(c, weights=v, minlength=nr) * dz
+    return [np.maximum(total * rho_grid, 0) for total in sums], height
+
+
+def write_comparison(rho_grid, eP_mid, HP_mid):
+    """Midplane cut vs height-summed power, both in W per Tomator cell with the same total."""
+    path = os.path.join(args.workdir, "PowerDeposition_compare.csv")
+    (tot, e_h, H_h), height = height_sum([power_cf(), power_cf(TOMASe.eps), power_cf(TOMASi.eps)],
+                                         mesh, rho_grid, Ra, MAXH / 2)
+    e_h, H_h = e_h * Power / tot.sum(), H_h * Power / tot.sum()
+    with open(path, "w", newline="") as fh:
+        wr = csv.writer(fh)
+        wr.writerow(["R_cm", "eP_midplane", "HP_midplane", "eP_height", "HP_height", "plasma_height_cm"])
+        wr.writerows(zip(rho_grid * 100, eP_mid, HP_mid, e_h, H_h, height * 100))
+    Rcm = rho_grid * 100
+    print("Share of the electron power (%)")
+    print(f"  {'R (cm)':>10} {'midplane':>9} {'height':>9}")
+    edges = [Rcm[0] - 1] + list(range(90, 105))
+    for lo, hi in zip(edges, edges[1:]):
+        sel = (Rcm >= lo) & (Rcm < hi)
+        name = f"< {hi}" if lo < 90 and hi == 90 else f"{lo}-{hi}"
+        print(f"  {name:>10} {100 * eP_mid[sel].sum() / eP_mid.sum():9.1f} {100 * e_h[sel].sum() / e_h.sum():9.1f}")
+    print(f"  {'peak at':>10} {Rcm[np.argmax(eP_mid)]:9.2f} {Rcm[np.argmax(e_h)]:9.2f}  cm")
+    print(f"Wrote {path}")
+
+
 rho_out = np.linspace(R0 - Ra + 1e-6, R0 + Ra - 1e-6, resolution)
 with Timer("Power deposition"):
     TP = line_cut(power_cf(), rho_out)
@@ -341,5 +397,12 @@ with open(CSV_OUT, "w", newline="") as fh:
     wr.writerow(["eP", "HP"])
     for a, b in zip(eP, HP):
         wr.writerow([a, b])
+if args.compare_height:
+    try:                                             # a diagnostic: never stop a Tomator run for it
+        with Timer("Height-summed comparison"):
+            write_comparison(rho_out, eP, HP)
+    except Exception as e:
+        logger.exception("height-summed comparison failed")
+        print(f"[Warning]: height-summed comparison failed: {type(e).__name__}: {e}")
 logger.info("Finished 2D")
 print(f"Wrote {CSV_OUT}")
