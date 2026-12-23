@@ -223,7 +223,10 @@ void timeStep() {
                     const double chE = std::fabs(sp[k].dE[im]) * dtnew;
                     const double vn = std::fabs(sp[k].n[im]);
                     const double vE = std::fabs(sp[k].E[im]);
-                    if (vn > 0.0 && vE > 0.0 && chn > accur * vn && chE > accur * vE) {
+                    // A density already at the floor (nevac) that still decreases is clamped below, so its
+                    // relative change never gets smaller and must not limit the step
+                    const bool atFloor = sp[k].n[im] <= nevac * (1.0 + 1e-9) && sp[k].dn[im] < 0.0;
+                    if (!atFloor && vn > 0.0 && vE > 0.0 && chn > accur * vn && chE > accur * vE) {
                         const double d = dtnew * std::min(accur * vn / chn, accur * vE / chE);
                         if (std::isfinite(d)) dtstep = std::min(dtstep, d);
                     }
