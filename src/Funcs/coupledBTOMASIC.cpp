@@ -68,6 +68,21 @@ static void tomasicFail(const std::string &msg) {
     exit(EXIT_FAILURE);
 }
 
+// Largest relative change since the last RF call of the profiles written to DensAndTemp.csv.
+// Energies stand for the temperatures, so that near-empty regions do not count; for the same
+// reason a value below 1% of the maximum of its profile is compared with that 1%.
+double rfInputChange() {
+    double change = 0.0;
+    auto compare = [&](const Vec &last, const Vec &now) {
+        const double small = 0.01 * *std::max_element(last.begin(), last.end());
+        for (int im = 0; im < NMESHP; ++im)
+            change = std::max(change, std::fabs(now[im] - last[im]) / std::max(last[im], small));
+    };
+    for (Vec DENS::*n : {&DENS::ne, &DENS::nHi, &DENS::nH, &DENS::nH2}) compare(nRF_save.*n, nr.*n);
+    for (Vec ENER::*E : {&ENER::Ee, &ENER::EHi}) compare(ERF_save.*E, Er.*E);
+    return change;
+}
+
 // Shared by all pyRFplasma couplings: write the profiles, run the Python script
 // src/External/<scriptName> with --workdir/--R0/--Ra and extraArgs, check and read its
 // PowerDeposition.csv (eP, HP: W per Tomator cell), keep copies if asked (rf_keep_every)

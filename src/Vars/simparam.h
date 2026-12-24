@@ -232,6 +232,7 @@ extern double solvertolerance;
 extern bool dtRFvar;
 extern double dtRFmax;
 extern double dtRFmin;
+extern double RFchange;
 extern bool dtRFconv;
 
 extern bool dtsmooth;

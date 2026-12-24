@@ -131,7 +131,6 @@ extern double tsum;
 
 extern DENS nRF_save;
 extern ENER ERF_save;
-extern double Rfdif;
 extern double Rfdifmax;
 extern double dtRFtemp;
 extern double dtRFnunc;

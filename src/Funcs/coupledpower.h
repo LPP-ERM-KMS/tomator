@@ -33,6 +33,7 @@ void bnopower_func();
 void bTOMAS_func();
 void bTOMASIC_func(const double &freq);
 void bTOMASEC_ARTHUR_func(const double &freq);
+double rfInputChange();
 void bicatlhr_func();
 void bmanuel_func(bool);
 void bICWC_func();

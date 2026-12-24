@@ -982,6 +982,7 @@ int extract_time_step_for_rf_coupling(const char *json) {
         print_yellow("[Warning]: Parameter \"dtRFconv\" not found on \"time step for rf coupling\" \n");
         returnv = -1;
     }
+    extract_double_value(json_object, "RFchange", &RFchange); // optional
 
     free(json_object);
     return returnv; // Success
