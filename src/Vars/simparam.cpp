@@ -178,6 +178,7 @@ double dtRF = 1.0e-7;      // Update RF deposition profile every dtRF times
 bool dtRFvar = false;      // change dtRF based step differences
 double dtRFmax = 5e-6;
 double dtRFmin = 0.1e-7;
+double RFchange = 0.0;     // external RF solvers: call only after this relative change of the profiles (dtRFmin apart); 0 = off
 bool dtRFconv = true;
 // advanced time step settings
 bool dtsmooth = true;           // reduce time step to 10% if discontinuity in time is seen  (for ICRF)

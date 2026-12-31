@@ -160,74 +160,24 @@ void simulationLoop(double tstartloop, ofstream *outFile, int timeSteps) { // ca
         double lne = 0.0;
         double lnn = 0.0;
 
+        // Slow external solver: call it only when its input has changed by more than RFchange
+        const bool onChange = RFchange > 0.0 && (bTOMASIC || bTOMASEC_ARTHUR);
+        if (onChange) RFcounter = (Nit == 0 || (tmain >= tRF + dtRFmin && rfInputChange() > RFchange)) ? 0 : 1;
+
         if (RFcounter == 0) {
             // tstart = omp_get_wtime();
 
-            if (dtRFvar) {
+            if (dtRFvar && !onChange) {
                 Rfdifmax = 0;
-                Rfdif = 0;
-                double ampfactor = 1.0;
-                for (int im = 0; im < NMESHP; ++im) {
-                    if ((aR[im] < lHFS) | (aR[im] > lLFS)) {
-                        ampfactor = 2.0;
-                    } else {
-                        ampfactor = 1;
+                auto compare = [](const Vec &last, const Vec &now) {
+                    for (int im = 0; im < NMESHP; ++im) {
+                        const double ampfactor = (aR[im] < lHFS || aR[im] > lLFS) ? 2.0 : 1.0;
+                        Rfdifmax = max(Rfdifmax, abs(ampfactor * (last[im] - now[im]) / last[im]));
                     }
-                    Rfdif = ampfactor * (nRF_save.ne[im] - nr.ne[im]) / nRF_save.ne[im];
-                    if (abs(Rfdifmax) < abs(Rfdif)) {
-                        Rfdifmax = Rfdif;
-                    }
-                    Rfdif = ampfactor * (nRF_save.nH[im] - nr.nH[im]) / nRF_save.nH[im];
-                    if (abs(Rfdifmax) < abs(Rfdif)) {
-                        Rfdifmax = Rfdif;
-                    }
-                    Rfdif = ampfactor * (nRF_save.nH2[im] - nr.nH2[im]) / nRF_save.nH2[im];
-                    if (abs(Rfdifmax) < abs(Rfdif)) {
-                        Rfdifmax = Rfdif;
-                    }
-                    Rfdif = ampfactor * (nRF_save.nHi[im] - nr.nHi[im]) / nRF_save.nHi[im];
-                    if (abs(Rfdifmax) < abs(Rfdif)) {
-                        Rfdifmax = Rfdif;
-                    }
-                    Rfdif = ampfactor * (nRF_save.nH2i[im] - nr.nH2i[im]) / nRF_save.nH2i[im];
-                    if (abs(Rfdifmax) < abs(Rfdif)) {
-                        Rfdifmax = Rfdif;
-                    }
-                    Rfdif = ampfactor * (nRF_save.nH3i[im] - nr.nH3i[im]) / nRF_save.nH3i[im];
-                    if (abs(Rfdifmax) < abs(Rfdif)) {
-                        Rfdifmax = Rfdif;
-                    }
-                    Rfdif = ampfactor * (nRF_save.nHeI[im] - nr.nHeI[im]) / nRF_save.nHeI[im];
-                    if (abs(Rfdifmax) < abs(Rfdif)) {
-                        Rfdifmax = Rfdif;
-                    }
-                    Rfdif = ampfactor * (nRF_save.nHeII[im] - nr.nHeII[im]) / nRF_save.nHeII[im];
-                    if (abs(Rfdifmax) < abs(Rfdif)) {
-                        Rfdifmax = Rfdif;
-                    }
-                    Rfdif = ampfactor * (nRF_save.nHeIII[im] - nr.nHeIII[im]) / nRF_save.nHeIII[im];
-                    if (abs(Rfdifmax) < abs(Rfdif)) {
-                        Rfdifmax = Rfdif;
-                    }
-                    // Rfdif =  	ampfactor*(nRF_save.nCI[im]				- nr.nCI[im])/nRF_save.nCI[im]; 	     	if(abs(Rfdifmax) < abs(Rfdif)) { Rfdifmax = Rfdif; }
-                    // Rfdif =  	ampfactor*(nRF_save.nCII[im]			- nr.nCII[im])/nRF_save.nCII[im];       if(abs(Rfdifmax) < abs(Rfdif)) { Rfdifmax = Rfdif; }
-                    // Rfdif =  	ampfactor*(nRF_save.nCIII[im]			- nr.nCIII[im])/nRF_save.nCIII[im];     if(abs(Rfdifmax) < abs(Rfdif)) { Rfdifmax = Rfdif; }
-                    // Rfdif =  	ampfactor*(nRF_save.nCIV[im]			- nr.nCIV[im])/nRF_save.nCIV[im];       if(abs(Rfdifmax) < abs(Rfdif)) { Rfdifmax = Rfdif; }
-                    // Rfdif =  	ampfactor*(nRF_save.nCV[im]				- nr.nCV[im])/nRF_save.nCV[im];        	if(abs(Rfdifmax) < abs(Rfdif)) { Rfdifmax = Rfdif; }
-                    Rfdif = ampfactor * (ERF_save.Ee[im] - Er.Ee[im]) / ERF_save.Ee[im];
-                    if (abs(Rfdifmax) < abs(Rfdif)) {
-                        Rfdifmax = Rfdif;
-                    }
-                    // Rfdif = 	ampfactor*(ERF_save.EH[im]      	- Er.EH[im])/ERF_save.EH[im];        		if(abs(Rfdifmax) < abs(Rfdif)) { Rfdifmax = Rfdif; }
-                    // Rfdif = 	ampfactor*(ERF_save.EH2[im]    		- Er.EH2[im])/ERF_save.EH2[im];       	if(abs(Rfdifmax) < abs(Rfdif)) { Rfdifmax = Rfdif; }
-                    // Rfdif = 	ampfactor*(ERF_save.EHi[im]     	- Er.EHi[im])/ERF_save.EHi[im];        	if(abs(Rfdifmax) < abs(Rfdif)) { Rfdifmax = Rfdif; }
-                    // Rfdif = 	ampfactor*(ERF_save.EH2i[im]   	 	- Er.EH2i[im])/ERF_save.EH2i[im];      	if(abs(Rfdifmax) < abs(Rfdif)) { Rfdifmax = Rfdif; }
-                    // Rfdif = 	ampfactor*(ERF_save.EH3i[im]    	- Er.EH3i[im])/ERF_save.EH3i[im];      	if(abs(Rfdifmax) < abs(Rfdif)) { Rfdifmax = Rfdif; }
-                    // Rfdif = 	ampfactor*(ERF_save.EHeI[im]    	- Er.EHeI[im])/ERF_save.EHeI[im];      	if(abs(Rfdifmax) < abs(Rfdif)) { Rfdifmax = Rfdif; }
-                    // Rfdif = 	ampfactor*(ERF_save.EHeII[im]   	- Er.EHeII[im])/ERF_save.EHeII[im];     if(abs(Rfdifmax) < abs(Rfdif)) { Rfdifmax = Rfdif; }
-                    // Rfdif = 	ampfactor*(ERF_save.EHeIII[im]  	- Er.EHeIII[im])/ERF_save.EHeIII[im];   if(abs(Rfdifmax) < abs(Rfdif)) { Rfdifmax = Rfdif; }
-                }
-                Rfdifmax = abs(Rfdifmax);
+                };
+                for (Vec DENS::*n : {&DENS::ne, &DENS::nH, &DENS::nH2, &DENS::nHi, &DENS::nH2i, &DENS::nH3i, &DENS::nHeI, &DENS::nHeII, &DENS::nHeIII})
+                    compare(nRF_save.*n, nr.*n);
+                compare(ERF_save.Ee, Er.Ee);
                 // cout << scientific << setprecision(5) << "Rfdifmax = " << Rfdifmax << endl;
                 if (Rfdifmax < 1) {
                     dtRF *= min(1 / Rfdifmax, 1.1);
@@ -266,7 +216,7 @@ void simulationLoop(double tstartloop, ofstream *outFile, int timeSteps) { // ca
             coupledpower(freq, alr);
 
             // if (bkipt == true) {cout << " Wall clock time " << (omp_get_wtime()-tstart) << " s " << endl;}
-            if (dtRFvar) {
+            if (dtRFvar || onChange) {
                 nRF_save = nr; //////////////////////////
                 ERF_save = Er;
             }
@@ -292,7 +242,10 @@ void simulationLoop(double tstartloop, ofstream *outFile, int timeSteps) { // ca
             }
         }
 
-        if (bupdateRFstep == true) { // update RF every N steps
+        if (onChange) { // decided above
+            if (RFcounter == 0) tRF = tmain;
+        }
+        else if (bupdateRFstep == true) { // update RF every N steps
             if (RFcounter < updateRF) {
                 ++RFcounter;
             }

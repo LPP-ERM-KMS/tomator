@@ -122,7 +122,6 @@ double tsum = 0.0;
 
 DENS nRF_save;
 ENER ERF_save;
-double Rfdif = 0;
 double Rfdifmax = 0;
 double dtRFtemp = 0.0;
 double dtRFnunc = 0.0;
